@@ -1,0 +1,19 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="BotHeads.MainWindow"
+        Title="BotHeads"
+        WindowDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        CanResize="False"
+        SizeToContent="WidthAndHeight">
+    <Window.ContextMenu>
+        <ContextMenu>
+            <MenuItem Header="Open config" Click="OnOpenConfig" />
+            <MenuItem Header="Quit" Click="OnQuit" />
+        </ContextMenu>
+    </Window.ContextMenu>
+    <StackPanel x:Name="Heads" Orientation="Horizontal" Spacing="4" Margin="6" />
+</Window>

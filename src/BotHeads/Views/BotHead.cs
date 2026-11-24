@@ -1,0 +1,384 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using BotHeads.Model;
+
+namespace BotHeads.Views;
+
+/// <summary>
+/// One hovering robot head: a glossy white shell with a dark visor whose LED eyes show the state.
+/// Drawn by hand so every state is a change of appearance, never of size.
+/// </summary>
+public sealed class BotHead : Control
+{
+    const double W = 84, H = 118, Cx = W / 2;
+    const double HeadTop = 8, HeadBottom = 68, HeadHalfWidth = 29;
+    const double VisorY = 45, EyeY = 40.5, EyeDx = 10.5, MouthY = 53;
+
+    static readonly Typeface Face = new("Inter", FontStyle.Normal, FontWeight.SemiBold);
+    static readonly Typeface NumberFace = new("Inter", FontStyle.Normal, FontWeight.Bold);
+    static readonly IBrush Pill = new SolidColorBrush(Color.FromArgb(0xC8, 0x14, 0x17, 0x1C));
+    static readonly IBrush ShellOff = Vertical("#C9CED4", "#AEB4BB", "#8B9198");
+    static readonly IBrush Visor = Vertical("#20262E", "#07090C", "#151A20");
+    static readonly IPen ShellEdge = new Pen(new SolidColorBrush(Color.Parse("#8E98A3")), 1);
+    static readonly Geometry HeadShape = Egg();
+
+    AgentSnapshot _agent;
+    Color _accent;
+    IBrush _shell = null!;
+    Color _numberInk;
+    readonly double _offset;
+
+    public BotHead(AgentSnapshot agent)
+    {
+        _agent = agent;
+        var hash = agent.Name.Aggregate(17, (h, c) => h * 31 + char.ToLowerInvariant(c));
+        _offset = Math.Abs(hash % 1000) / 100.0;
+        Tint(agent.Hue ?? Math.Abs(hash % 360));
+        Width = W;
+        Height = H;
+        UpdateTip();
+    }
+
+    public AgentSnapshot Agent
+    {
+        get => _agent;
+        set
+        {
+            if (value.Hue is { } hue && hue != _agent.Hue)
+                Tint(hue);
+            _agent = value;
+            UpdateTip();
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Idle and offline heads are powered down: resting low and perfectly still.</summary>
+    static bool PoweredDown(AgentState state) => state is AgentState.Idle or AgentState.Offline;
+
+    /// <summary>Keeps drawing a moment past an emote's end so the face settles back.</summary>
+    public bool Animated => !PoweredDown(_agent.State) || _agent.EmoteUntil > DateTimeOffset.Now.AddSeconds(-1);
+
+    /// <summary>Animation clock in seconds, advanced by the window.</summary>
+    public double Phase { get; set; }
+
+    public override void Render(DrawingContext ctx)
+    {
+        var state = _agent.State;
+        var emote = _agent.Emoting ? _agent.Emote : null;
+        var still = PoweredDown(state) && emote is null;
+        var t = still ? 0 : Phase + _offset;
+
+        var hover = emote is not null ? Math.Sin(t * 2.4) * 2.5 : state switch
+        {
+            AgentState.Offline or AgentState.Idle => 6,
+            AgentState.NeedsYou => -2 - Math.Abs(Math.Sin(t * 3.2)) * 5,
+            _ => Math.Sin(t * 1.7) * 2.5,
+        };
+
+        DrawShadow(ctx, hover);
+
+        using (ctx.PushTransform(Matrix.CreateTranslation(0, hover)))
+        {
+            ctx.DrawGeometry(state == AgentState.Offline ? ShellOff : _shell, ShellEdge, HeadShape);
+            DrawGloss(ctx);
+            DrawAccent(ctx, state, t);
+            DrawNumber(ctx, state);
+            ctx.DrawEllipse(Visor, null, new Point(Cx, VisorY), 23.5, 16.5);
+            DrawVisorSheen(ctx);
+            if (emote is not null)
+                Emotes.Draw(ctx, emote, new Point(Cx, EyeY), EyeDx, new Point(Cx, MouthY), t);
+            else
+            {
+                DrawEyes(ctx, state, t);
+                DrawMouth(ctx, state, t);
+            }
+        }
+
+        DrawLabel(ctx, _agent.Name, 86, 12, Brushes.White);
+        var detail = _agent.Detail ?? Badge(state);
+        if (detail is not null)
+            DrawLabel(ctx, detail, 102, 10, new SolidColorBrush(StateColor(state)));
+    }
+
+    static void DrawShadow(DrawingContext ctx, double hover)
+    {
+        var lift = Math.Clamp((6 - hover) / 14, 0, 1);
+        var rx = 20 - lift * 6;
+        ctx.DrawEllipse(new SolidColorBrush(Colors.Black, 0.28 - lift * 0.14), null, new Point(Cx, 80), rx, 3);
+    }
+
+    static void DrawGloss(DrawingContext ctx)
+    {
+        var gloss = new StreamGeometry();
+        using (var g = gloss.Open())
+        {
+            g.BeginFigure(new Point(Cx - 20, 22), true);
+            g.CubicBezierTo(new Point(Cx - 16, 12), new Point(Cx - 4, 10), new Point(Cx + 4, 11));
+            g.CubicBezierTo(new Point(Cx - 6, 13), new Point(Cx - 14, 17), new Point(Cx - 20, 22));
+            g.EndFigure(true);
+        }
+        ctx.DrawGeometry(new SolidColorBrush(Colors.White, 0.9), null, gloss);
+    }
+
+    /// <summary>A small light on the side of the shell in the agent's own colour, so heads tell apart at a glance.</summary>
+    void DrawAccent(DrawingContext ctx, AgentState state, double t)
+    {
+        var on = PoweredDown(state) ? 0.12 : 0.75 + 0.25 * Math.Sin(t * 2);
+        foreach (var x in new[] { Cx - HeadHalfWidth + 2.5, Cx + HeadHalfWidth - 2.5 })
+        {
+            ctx.DrawEllipse(new SolidColorBrush(_accent, on * 0.35), null, new Point(x, VisorY), 3.5, 6);
+            ctx.DrawEllipse(new SolidColorBrush(_accent, on), null, new Point(x, VisorY), 1.6, 4);
+        }
+    }
+
+    void DrawNumber(DrawingContext ctx, AgentState state)
+    {
+        if (_agent.Number is not { } number)
+            return;
+        var ink = state == AgentState.Offline ? Color.Parse("#6E747B") : _numberInk;
+        var ft = new FormattedText(number.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight, NumberFace, 10, new SolidColorBrush(ink, 0.85));
+        ctx.DrawText(ft, new Point(Cx - ft.Width / 2, 15.5));
+    }
+
+    static void DrawVisorSheen(DrawingContext ctx)
+    {
+        var sheen = new StreamGeometry();
+        using (var g = sheen.Open())
+        {
+            g.BeginFigure(new Point(Cx - 17, VisorY - 9), false);
+            g.QuadraticBezierTo(new Point(Cx - 6, VisorY - 15), new Point(Cx + 8, VisorY - 14));
+        }
+        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(Colors.White, 0.18), 2, lineCap: PenLineCap.Round), sheen);
+    }
+
+    static void DrawEyes(DrawingContext ctx, AgentState state, double t)
+    {
+        if (state == AgentState.Offline)
+            return;
+
+        var color = StateColor(state);
+        var blink = state is AgentState.Thinking or AgentState.NeedsYou or AgentState.WaitingAgent
+            or AgentState.WaitingPr or AgentState.WaitingTask && t % 4.3 < 0.14;
+
+        for (var side = -1; side <= 1; side += 2)
+        {
+            var c = new Point(Cx + side * EyeDx, EyeY);
+            switch (state)
+            {
+                case AgentState.Thinking:
+                    // Eyes glance together while the gaze drifts.
+                    var look = new Vector(Math.Sin(t * 2.6) * 3, -0.5);
+                    Oval(ctx, c + look, 5.5, blink ? 0.8 : 3.4, color, 1);
+                    break;
+
+                case AgentState.NeedsYou:
+                    // Open eyes with the cheeks pushing up from below: a smile in the eyes, eager to be seen.
+                    var pulse = 0.85 + 0.15 * Math.Sin(t * 2.2);
+                    var lifted = c + new Vector(0, -1.5);
+                    Oval(ctx, lifted, 6, blink ? 0.8 : 5.5, color, pulse);
+                    if (!blink)
+                        ctx.DrawEllipse(Visor, null, lifted + new Vector(0, 7.5), 9, 4.5);
+                    break;
+
+                case AgentState.WaitingAgent:
+                case AgentState.WaitingPr:
+                case AgentState.WaitingTask:
+                    // Lids half down, looking up and aside: patiently watching for something.
+                    var glow = 0.6 + 0.4 * Math.Sin(t * 1.5);
+                    Dome(ctx, c + new Vector(side * 0.5 + 1.5, -1), 5.5, blink ? 0.8 : 3.6, color, glow);
+                    break;
+
+                case AgentState.Done:
+                    Arc(ctx, c, 5.5, 4, color, 1);
+                    break;
+
+                case AgentState.Idle:
+                    Line(ctx, c + new Vector(0, 1.5), 4, 0, color, 0.3);
+                    break;
+            }
+        }
+    }
+
+    static void DrawMouth(DrawingContext ctx, AgentState state, double t)
+    {
+        if (state == AgentState.Offline)
+            return;
+
+        var color = StateColor(state);
+        var c = new Point(Cx, MouthY);
+        switch (state)
+        {
+            case AgentState.Thinking:
+                // Three dots lighting in turn, like someone typing.
+                for (var i = -1; i <= 1; i++)
+                {
+                    var lit = 0.3 + 0.7 * Math.Max(0, Math.Sin(t * 5 - (i + 1) * 0.9));
+                    Dot(ctx, c + new Vector(i * 4.5, 0), 1.4, color, lit);
+                }
+                break;
+
+            case AgentState.NeedsYou:
+                // An open grin: flat top, round bottom.
+                var grin = new StreamGeometry();
+                using (var g = grin.Open())
+                {
+                    g.BeginFigure(new Point(c.X - 6, c.Y - 2), true);
+                    g.LineTo(new Point(c.X + 6, c.Y - 2));
+                    g.CubicBezierTo(new Point(c.X + 5.5, c.Y + 4.5), new Point(c.X - 5.5, c.Y + 4.5), new Point(c.X - 6, c.Y - 2));
+                    g.EndFigure(true);
+                }
+                ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.25), 4, lineJoin: PenLineJoin.Round), grin);
+                ctx.DrawGeometry(new SolidColorBrush(color, 0.9), null, grin);
+                break;
+
+            case AgentState.WaitingAgent:
+            case AgentState.WaitingPr:
+            case AgentState.WaitingTask:
+                // A flat line pushed to one side: mild impatience.
+                Line(ctx, c + new Vector(2, 0), 4.5, Math.Sin(t * 0.8) * 0.6, color, 0.85);
+                break;
+
+            case AgentState.Done:
+                var smile = new StreamGeometry();
+                using (var g = smile.Open())
+                {
+                    g.BeginFigure(new Point(c.X - 6, c.Y - 1.5), false);
+                    g.QuadraticBezierTo(new Point(c.X, c.Y + 4), new Point(c.X + 6, c.Y - 1.5));
+                }
+                ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.25), 5, lineCap: PenLineCap.Round), smile);
+                ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color), 1.8, lineCap: PenLineCap.Round), smile);
+                break;
+
+        }
+    }
+
+    static void Dot(DrawingContext ctx, Point c, double r, Color color, double alpha)
+    {
+        ctx.DrawEllipse(new SolidColorBrush(color, 0.3 * alpha), null, c, r + 1.8, r + 1.8);
+        ctx.DrawEllipse(new SolidColorBrush(color, alpha), null, c, r, r);
+    }
+
+    internal static void Line(DrawingContext ctx, Point c, double half, double tilt, Color color, double alpha)
+    {
+        var a = c + new Vector(-half, -tilt);
+        var b = c + new Vector(half, tilt);
+        ctx.DrawLine(new Pen(new SolidColorBrush(color, 0.25 * alpha), 5, lineCap: PenLineCap.Round), a, b);
+        ctx.DrawLine(new Pen(new SolidColorBrush(color, alpha), 1.8, lineCap: PenLineCap.Round), a, b);
+    }
+
+    internal static void Oval(DrawingContext ctx, Point c, double rx, double ry, Color color, double alpha)
+    {
+        ctx.DrawEllipse(new SolidColorBrush(color, 0.18 * alpha), null, c, rx + 4, ry + 4);
+        ctx.DrawEllipse(new SolidColorBrush(color, 0.35 * alpha), null, c, rx + 1.8, ry + 1.8);
+        ctx.DrawEllipse(new SolidColorBrush(color, alpha), null, c, rx, ry);
+        ctx.DrawEllipse(new SolidColorBrush(Colors.White, 0.55 * alpha), null, c, rx * 0.45, Math.Max(ry * 0.45, 0.4));
+    }
+
+    /// <summary>The lower half of an oval: an eye with its lid half closed.</summary>
+    static void Dome(DrawingContext ctx, Point c, double rx, double ry, Color color, double alpha)
+    {
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            g.BeginFigure(new Point(c.X - rx, c.Y), true);
+            g.ArcTo(new Point(c.X + rx, c.Y), new Size(rx, ry), 0, false, SweepDirection.CounterClockwise);
+            g.EndFigure(true);
+        }
+        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.25 * alpha), 5, lineJoin: PenLineJoin.Round), geo);
+        ctx.DrawGeometry(new SolidColorBrush(color, alpha), null, geo);
+    }
+
+    /// <summary>An upturned arc: the happy eye.</summary>
+    internal static void Arc(DrawingContext ctx, Point c, double rx, double ry, Color color, double alpha)
+    {
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            g.BeginFigure(new Point(c.X - rx, c.Y + ry / 2), false);
+            g.QuadraticBezierTo(new Point(c.X, c.Y - ry * 1.6), new Point(c.X + rx, c.Y + ry / 2));
+        }
+        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.25 * alpha), 7, lineCap: PenLineCap.Round), geo);
+        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, alpha), 3, lineCap: PenLineCap.Round), geo);
+    }
+
+    static Geometry Egg()
+    {
+        var geo = new StreamGeometry();
+        using var g = geo.Open();
+        double l = Cx - HeadHalfWidth, r = Cx + HeadHalfWidth, mid = 38;
+        g.BeginFigure(new Point(Cx, HeadTop), true);
+        g.CubicBezierTo(new Point(Cx + 20, HeadTop), new Point(r, 20), new Point(r, mid));
+        g.CubicBezierTo(new Point(r, 58), new Point(Cx + 17, HeadBottom), new Point(Cx, HeadBottom));
+        g.CubicBezierTo(new Point(Cx - 17, HeadBottom), new Point(l, 58), new Point(l, mid));
+        g.CubicBezierTo(new Point(l, 20), new Point(Cx - 20, HeadTop), new Point(Cx, HeadTop));
+        g.EndFigure(true);
+        return geo;
+    }
+
+    /// <summary>A soft pastel shell in the agent's hue, with a brighter side light in the same hue.</summary>
+    void Tint(int hue)
+    {
+        _accent = new HslColor(1, hue, 0.75, 0.6).ToRgb();
+        _numberInk = new HslColor(1, hue, 0.35, 0.4).ToRgb();
+        _shell = Vertical(
+            new HslColor(1, hue, 0.45, 0.94).ToRgb(),
+            new HslColor(1, hue, 0.32, 0.82).ToRgb(),
+            new HslColor(1, hue, 0.22, 0.64).ToRgb());
+    }
+
+    static LinearGradientBrush Vertical(string top, string middle, string bottom) =>
+        Vertical(Color.Parse(top), Color.Parse(middle), Color.Parse(bottom));
+
+    static LinearGradientBrush Vertical(Color top, Color middle, Color bottom) => new()
+    {
+        StartPoint = new RelativePoint(0.3, 0, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(0.7, 1, RelativeUnit.Relative),
+        GradientStops =
+        {
+            new GradientStop(top, 0),
+            new GradientStop(middle, 0.55),
+            new GradientStop(bottom, 1),
+        },
+    };
+
+    static void DrawLabel(DrawingContext ctx, string text, double y, double size, IBrush brush)
+    {
+        if (text.Length > 14)
+            text = text[..13] + "…";
+        var ft = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, size, brush);
+        var w = Math.Min(ft.Width + 10, W);
+        ctx.DrawRectangle(Pill, null, new Rect(Cx - w / 2, y, w, ft.Height + 2), 7, 7);
+        ctx.DrawText(ft, new Point(Cx - ft.Width / 2, y + 1));
+    }
+
+    static string? Badge(AgentState state) => state switch
+    {
+        AgentState.Thinking => "thinking",
+        AgentState.NeedsYou => "needs you",
+        AgentState.WaitingAgent => "waiting",
+        AgentState.WaitingPr => "PR",
+        AgentState.WaitingTask => "waiting",
+        AgentState.Done => "done",
+        AgentState.Offline => "offline",
+        _ => null,
+    };
+
+    static Color StateColor(AgentState state) => state switch
+    {
+        AgentState.Thinking => Color.Parse("#5CC8FF"),
+        AgentState.NeedsYou => Color.Parse("#FF8A70"),
+        AgentState.WaitingAgent or AgentState.WaitingPr or AgentState.WaitingTask => Color.Parse("#FFC23D"),
+        AgentState.Done => Color.Parse("#4DF0A0"),
+        AgentState.Idle => Color.Parse("#7FB4D9"),
+        _ => Color.Parse("#7A828C"),
+    };
+
+    void UpdateTip()
+    {
+        var a = _agent;
+        ToolTip.SetTip(this, $"{a.Name} on {a.Host}\n{a.State}{(a.Detail is null ? "" : $": {a.Detail}")}\nsince {a.Since:HH:mm}");
+    }
+}
