@@ -92,8 +92,6 @@ public sealed class BotHead : Control
             DrawGloss(ctx);
             DrawAccent(ctx, state, t);
             DrawNumber(ctx, state);
-            if (_agent.Asleep && state != AgentState.Sleeping)
-                DrawStirred(ctx);
             ctx.DrawEllipse(Visor, null, new Point(Cx, VisorY), 23.5, 16.5);
             DrawVisorSheen(ctx);
             if (emote is not null)
@@ -181,12 +179,6 @@ public sealed class BotHead : Control
             var at = new Point(Cx + 16 + rise * 9, HeadTop + 12 - rise * 22);
             DrawZ(ctx, "z", at, size, Math.Sin(rise * Math.PI));
         }
-    }
-
-    /// <summary>A small z on a head that is busy but still asleep: something stirred it and it has not declared itself awake.</summary>
-    static void DrawStirred(DrawingContext ctx)
-    {
-        DrawZ(ctx, "z", new Point(Cx + 17, HeadTop - 2), 13, 1);
     }
 
     static readonly Color ZColor = Color.Parse("#DCD8FF");
