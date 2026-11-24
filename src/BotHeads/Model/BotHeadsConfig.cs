@@ -69,7 +69,11 @@ public sealed class BotHeadsConfig
         throw new InvalidOperationException($"No free port from {from}.");
     }
 
-    static List<AgentMapping> DefaultAgents() => OperatingSystem.IsMacOS()
-        ? [new("Webshop", "Hazel", 185, 4), new("Webshop2", "Delia", 48, 5)]
-        : [new("Webshop", "Ida", 115, 1), new("Webshop2", "Lena", 268, 2), new("Webshop3", "Rita", 345, 3)];
+    static readonly List<AgentMapping> MacAgents = [new("Webshop", "Hazel", 185, 4), new("Webshop2", "Delia", 48, 5)];
+    static readonly List<AgentMapping> WindowsAgents = [new("Webshop", "Ida", 115, 1), new("Webshop2", "Lena", 268, 2), new("Webshop3", "Rita", 345, 3)];
+
+    /// <summary>Hues the default agents on every machine use, so a local guest avoids a peer's colour too.</summary>
+    public static IEnumerable<int> DefaultHues => MacAgents.Concat(WindowsAgents).Select(a => a.Hue!.Value);
+
+    static List<AgentMapping> DefaultAgents() => OperatingSystem.IsMacOS() ? [.. MacAgents] : [.. WindowsAgents];
 }

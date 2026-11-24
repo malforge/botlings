@@ -50,7 +50,7 @@ public sealed class AgentRegistry
                 if (saved.Remote || !saved.Host.Equals(Host, StringComparison.OrdinalIgnoreCase))
                     continue;
                 var mapping = _config.Agents.FirstOrDefault(m => m.Name == saved.Name);
-                _agents[saved.Key] = saved with { Hue = mapping?.Hue ?? saved.Hue, Number = mapping?.Number ?? saved.Number };
+                _agents[saved.Key] = saved with { Hue = mapping?.Hue ?? saved.Hue ?? FreeHue(), Number = mapping?.Number ?? saved.Number };
             }
         }
         catch (Exception e) when (e is IOException or JsonException)
@@ -145,7 +145,18 @@ public sealed class AgentRegistry
     AgentSnapshot NewSnapshot(string key, string name)
     {
         var mapping = _config.Agents.FirstOrDefault(m => m.Name == name);
-        return new AgentSnapshot(key, name, Host, AgentState.Offline, null, DateTimeOffset.Now, false, false, mapping?.Hue, mapping?.Number);
+        return new AgentSnapshot(key, name, Host, AgentState.Offline, null, DateTimeOffset.Now, false, false, mapping?.Hue ?? FreeHue(), mapping?.Number);
+    }
+
+    /// <summary>The hue farthest from every hue already in use, so an unconfigured agent never looks like a configured one.</summary>
+    int FreeHue()
+    {
+        var used = _config.Agents.Select(m => m.Hue).Concat(_agents.Values.Select(a => a.Hue)).OfType<int>()
+            .Concat(BotHeadsConfig.DefaultHues).ToList();
+        if (used.Count == 0)
+            return 200;
+        return Enumerable.Range(0, 72).Select(i => i * 5)
+            .MaxBy(h => used.Min(u => Math.Min(Math.Abs(h - u), 360 - Math.Abs(h - u))));
     }
 
     static string KeyFor(string host, string name) => $"{host}/{name}";

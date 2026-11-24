@@ -41,6 +41,16 @@ public class AgentRegistryTests
     }
 
     [Fact]
+    public void Unconfigured_agents_get_a_hue_clear_of_every_known_agent()
+    {
+        var registry = Registry();
+        var other = registry.Update(@"C:\Code\Side\Sidecar", a => a with { State = AgentState.Thinking });
+
+        int Distance(int a, int b) => Math.Min(Math.Abs(a - b), 360 - Math.Abs(a - b));
+        Assert.All(BotHeadsConfig.DefaultHues, hue => Assert.True(Distance(other.Hue!.Value, hue) >= 30, $"{other.Hue} vs {hue}"));
+    }
+
+    [Fact]
     public void New_agents_carry_their_configured_hue_and_number()
     {
         var registry = Registry();
