@@ -8,13 +8,14 @@ namespace BotHeads.Model;
 /// </summary>
 public sealed class AgentRegistry
 {
-    static readonly TimeSpan DoneDecay = TimeSpan.FromMinutes(20);
-
     readonly Lock _gate = new();
     readonly Dictionary<string, AgentSnapshot> _agents = new(StringComparer.OrdinalIgnoreCase);
     readonly BotHeadsConfig _config;
-    readonly Timer _decay;
     readonly Timer _save;
+    readonly Timer _silence;
+
+    public static readonly TimeSpan SilenceLimit = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan BackToSleep = TimeSpan.FromMinutes(2);
 
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -27,15 +28,15 @@ public sealed class AgentRegistry
     {
         _config = config;
         _statePath = statePath;
-        foreach (var mapping in config.Agents)
+        foreach (var mapping in config.Mappings)
         {
             var key = KeyFor(Host, mapping.Name);
             _agents[key] = new AgentSnapshot(key, mapping.Name, Host, AgentState.Offline, null, DateTimeOffset.Now, false, false, mapping.Hue, mapping.Number);
         }
         Restore();
-        _decay = new Timer(_ => Decay(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         _save = new Timer(_ => Save());
         Changed += a => { if (!a.Remote) _save.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan); };
+        _silence = new Timer(_ => { var now = DateTimeOffset.Now; CheckSilence(now); CheckSleep(now); }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
     /// <summary>Brings back this machine's agents as they were, since a session waiting on the user sends no hook to correct a blank.</summary>
@@ -49,7 +50,7 @@ public sealed class AgentRegistry
             {
                 if (saved.Remote || !saved.Host.Equals(Host, StringComparison.OrdinalIgnoreCase))
                     continue;
-                var mapping = _config.Agents.FirstOrDefault(m => m.Name == saved.Name);
+                var mapping = _config.Mappings.FirstOrDefault(m => m.Name == saved.Name);
                 _agents[saved.Key] = saved with { Hue = mapping?.Hue ?? saved.Hue ?? FreeHue(), Number = mapping?.Number ?? saved.Number };
             }
         }
@@ -75,6 +76,64 @@ public sealed class AgentRegistry
 
     public static string Host { get; } = Environment.MachineName;
 
+    /// <summary>
+    /// Flags thinking agents with no hook and no transcript write within <see cref="SilenceLimit"/>. A crashed or killed
+    /// session sends no SessionEnd, and would otherwise look busy forever.
+    /// </summary>
+    public void CheckSilence(DateTimeOffset now)
+    {
+        List<AgentSnapshot> silenced;
+        lock (_gate)
+        {
+            silenced = [.. _agents.Values
+                .Where(a => !a.Remote && !a.Silent && a.State == AgentState.Thinking && a.LastHook is not null)
+                .Where(a => now - LastSignOfLife(a) >= SilenceLimit)
+                .Select(a => a with { Silent = true })];
+            foreach (var a in silenced)
+                _agents[a.Key] = a;
+        }
+        foreach (var a in silenced)
+            Changed?.Invoke(a);
+    }
+
+    /// <summary>
+    /// Returns an asleep agent to Sleeping once activity has stopped for <see cref="BackToSleep"/>. Only the agent declaring
+    /// another state wakes it for real; a question waiting on the user is left showing.
+    /// </summary>
+    public void CheckSleep(DateTimeOffset now)
+    {
+        List<AgentSnapshot> dozed;
+        lock (_gate)
+        {
+            dozed = [.. _agents.Values
+                .Where(a => !a.Remote && a.Asleep && a.State is not (AgentState.Sleeping or AgentState.NeedsYou or AgentState.Offline))
+                .Where(a => a.LastHook is null || now - a.LastHook >= BackToSleep)
+                .Select(a => a with { State = AgentState.Sleeping, Detail = null, Declared = true, Silent = false, Since = now })];
+            foreach (var a in dozed)
+                _agents[a.Key] = a;
+        }
+        foreach (var a in dozed)
+            Changed?.Invoke(a);
+    }
+
+    static DateTimeOffset LastSignOfLife(AgentSnapshot agent)
+    {
+        var last = agent.LastHook!.Value;
+        try
+        {
+            if (agent.TranscriptPath is { } path && File.Exists(path))
+            {
+                var written = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+                if (written > last)
+                    last = written;
+            }
+        }
+        catch (IOException)
+        {
+        }
+        return last;
+    }
+
     public event Action<AgentSnapshot>? Changed;
 
     public IReadOnlyList<AgentSnapshot> All()
@@ -85,7 +144,7 @@ public sealed class AgentRegistry
     public string NameFor(string workingDirectory)
     {
         var segments = workingDirectory.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (var mapping in _config.Agents)
+        foreach (var mapping in _config.Mappings)
             if (segments.Any(s => s.Equals(mapping.Folder, StringComparison.OrdinalIgnoreCase)))
                 return mapping.Name;
         return segments.LastOrDefault() ?? "?";
@@ -112,6 +171,14 @@ public sealed class AgentRegistry
         return next;
     }
 
+    /// <summary>Gives the agent in <paramref name="workingDirectory"/> a hue of its own choosing, kept in the config.</summary>
+    public AgentSnapshot SetHue(string workingDirectory, int hue)
+    {
+        var name = NameFor(workingDirectory);
+        _config.SetHue(name, workingDirectory.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? name, hue);
+        return Update(workingDirectory, current => current with { Hue = hue });
+    }
+
     /// <summary>Stores a snapshot received from a peer. Peers never overwrite this machine's own agents.</summary>
     public void ApplyRemote(AgentSnapshot snapshot)
     {
@@ -127,31 +194,17 @@ public sealed class AgentRegistry
         Changed?.Invoke(remote);
     }
 
-    void Decay()
-    {
-        List<AgentSnapshot> decayed;
-        lock (_gate)
-        {
-            decayed = [.. _agents.Values
-                .Where(a => !a.Remote && a.State == AgentState.Done && DateTimeOffset.Now - a.Since > DoneDecay)
-                .Select(a => a with { State = AgentState.Idle, Detail = null, Declared = false, Since = DateTimeOffset.Now })];
-            foreach (var a in decayed)
-                _agents[a.Key] = a;
-        }
-        foreach (var a in decayed)
-            Changed?.Invoke(a);
-    }
 
     AgentSnapshot NewSnapshot(string key, string name)
     {
-        var mapping = _config.Agents.FirstOrDefault(m => m.Name == name);
+        var mapping = _config.Mappings.FirstOrDefault(m => m.Name == name);
         return new AgentSnapshot(key, name, Host, AgentState.Offline, null, DateTimeOffset.Now, false, false, mapping?.Hue ?? FreeHue(), mapping?.Number);
     }
 
     /// <summary>The hue farthest from every hue already in use, so an unconfigured agent never looks like a configured one.</summary>
     int FreeHue()
     {
-        var used = _config.Agents.Select(m => m.Hue).Concat(_agents.Values.Select(a => a.Hue)).OfType<int>()
+        var used = _config.Mappings.Select(m => m.Hue).Concat(_agents.Values.Select(a => a.Hue)).OfType<int>()
             .Concat(BotHeadsConfig.DefaultHues).ToList();
         if (used.Count == 0)
             return 200;

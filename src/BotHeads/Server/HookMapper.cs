@@ -14,7 +14,7 @@ public static class HookMapper
         switch (hookEvent)
         {
             case "SessionStart":
-                return current with { State = AgentState.Idle, Detail = null, Declared = false };
+                return current with { State = AgentState.Idle, Detail = null, Declared = false, Asleep = false };
 
             case "UserPromptSubmit":
                 return Thinking(current);
@@ -43,7 +43,7 @@ public static class HookMapper
                     : current with { State = AgentState.Done, Detail = null };
 
             case "SessionEnd":
-                return current with { State = AgentState.Offline, Detail = null, Declared = false, SessionUrl = null };
+                return current with { State = AgentState.Offline, Detail = null, Declared = false, SessionUrl = null, Asleep = false };
 
             default:
                 return null;

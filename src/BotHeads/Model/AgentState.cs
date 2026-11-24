@@ -10,4 +10,5 @@ public enum AgentState
     WaitingPr,
     WaitingTask,
     Done,
+    Sleeping,
 }

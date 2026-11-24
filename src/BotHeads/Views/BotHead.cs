@@ -58,7 +58,13 @@ public sealed class BotHead : Control
     static bool PoweredDown(AgentState state) => state is AgentState.Idle or AgentState.Offline;
 
     /// <summary>Keeps drawing a moment past an emote's end so the face settles back.</summary>
-    public bool Animated => !PoweredDown(_agent.State) || _agent.EmoteUntil > DateTimeOffset.Now.AddSeconds(-1);
+    public bool Animated => (!PoweredDown(_agent.State) && !_agent.Silent) || _agent.EmoteUntil > DateTimeOffset.Now.AddSeconds(-1);
+
+    /// <summary>Sleeping without an emote: animates only when another head is moving and the window redraws anyway.</summary>
+    public bool Dozing => _agent.State == AgentState.Sleeping && !_agent.Emoting;
+
+    /// <summary>Set by the window when nothing else moves: a dozing head then holds still with a single Z.</summary>
+    public bool LowPower { get; set; }
 
     /// <summary>Animation clock in seconds, advanced by the window.</summary>
     public double Phase { get; set; }
@@ -67,12 +73,13 @@ public sealed class BotHead : Control
     {
         var state = _agent.State;
         var emote = _agent.Emoting ? _agent.Emote : null;
-        var still = PoweredDown(state) && emote is null;
+        var still = (PoweredDown(state) || _agent.Silent || (Dozing && LowPower)) && emote is null;
         var t = still ? 0 : Phase + _offset;
 
         var hover = emote is not null ? Math.Sin(t * 2.4) * 2.5 : state switch
         {
             AgentState.Offline or AgentState.Idle => 6,
+            AgentState.Sleeping => 4.5 + Math.Sin(t * 0.35) * 1,
             AgentState.NeedsYou => -2 - Math.Abs(Math.Sin(t * 3.2)) * 5,
             _ => Math.Sin(t * 1.7) * 2.5,
         };
@@ -85,10 +92,19 @@ public sealed class BotHead : Control
             DrawGloss(ctx);
             DrawAccent(ctx, state, t);
             DrawNumber(ctx, state);
+            if (_agent.Asleep && state != AgentState.Sleeping)
+                DrawStirred(ctx);
             ctx.DrawEllipse(Visor, null, new Point(Cx, VisorY), 23.5, 16.5);
             DrawVisorSheen(ctx);
             if (emote is not null)
                 Emotes.Draw(ctx, emote, new Point(Cx, EyeY), EyeDx, new Point(Cx, MouthY), t);
+            else if (state == AgentState.Sleeping)
+                DrawSleeping(ctx, t, LowPower);
+            else if (_agent.Silent)
+            {
+                foreach (var side in new[] { -1, 1 })
+                    Line(ctx, new Point(Cx + side * EyeDx, EyeY + 1.5), 4, 0, StateColor(state), 0.35);
+            }
             else
             {
                 DrawEyes(ctx, state, t);
@@ -97,7 +113,7 @@ public sealed class BotHead : Control
         }
 
         DrawLabel(ctx, _agent.Name, 86, 12, Brushes.White);
-        var detail = _agent.Detail ?? Badge(state);
+        var detail = _agent.Silent && emote is null ? "silent?" : _agent.Detail ?? Badge(state);
         if (detail is not null)
             DrawLabel(ctx, detail, 102, 10, new SolidColorBrush(StateColor(state)));
     }
@@ -131,6 +147,59 @@ public sealed class BotHead : Control
             ctx.DrawEllipse(new SolidColorBrush(_accent, on * 0.35), null, new Point(x, VisorY), 3.5, 6);
             ctx.DrawEllipse(new SolidColorBrush(_accent, on), null, new Point(x, VisorY), 1.6, 4);
         }
+    }
+
+    /// <summary>Closed, downturned eyes and z's drifting up off the visor.</summary>
+    static void DrawSleeping(DrawingContext ctx, double t, bool still)
+    {
+        var color = StateColor(AgentState.Sleeping);
+        var breathe = 0.6 + 0.2 * Math.Sin(t * 0.35);
+        foreach (var side in new[] { -1, 1 })
+        {
+            var c = new Point(Cx + side * EyeDx, EyeY + 1);
+            var lid = new StreamGeometry();
+            using (var g = lid.Open())
+            {
+                g.BeginFigure(new Point(c.X - 5, c.Y - 1), false);
+                g.QuadraticBezierTo(new Point(c.X, c.Y + 4), new Point(c.X + 5, c.Y - 1));
+            }
+            ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.25 * breathe), 5, lineCap: PenLineCap.Round), lid);
+            ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, breathe), 1.8, lineCap: PenLineCap.Round), lid);
+        }
+        ctx.DrawEllipse(new SolidColorBrush(color, 0.5 * breathe), null, new Point(Cx, MouthY), 1.6, 1.3);
+
+        if (still)
+        {
+            DrawZ(ctx, "Z", new Point(Cx + 17, HeadTop - 6), 16, 1);
+            return;
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            var rise = (t * 0.12 + i / 3.0) % 1;
+            var size = 9 + rise * 7;
+            var at = new Point(Cx + 16 + rise * 9, HeadTop + 12 - rise * 22);
+            DrawZ(ctx, "z", at, size, Math.Sin(rise * Math.PI));
+        }
+    }
+
+    /// <summary>A small z on a head that is busy but still asleep: something stirred it and it has not declared itself awake.</summary>
+    static void DrawStirred(DrawingContext ctx)
+    {
+        DrawZ(ctx, "z", new Point(Cx + 17, HeadTop - 2), 13, 1);
+    }
+
+    static readonly Color ZColor = Color.Parse("#DCD8FF");
+
+    /// <summary>A bright letter with a dark outline, so it reads over any desktop.</summary>
+    static void DrawZ(DrawingContext ctx, string text, Point at, double size, double alpha)
+    {
+        var geo = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NumberFace, size, Brushes.White)
+            .BuildGeometry(at);
+        if (geo is null)
+            return;
+        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromRgb(0x14, 0x17, 0x1C), 0.85 * alpha), 3, lineJoin: PenLineJoin.Round), geo);
+        ctx.DrawGeometry(new SolidColorBrush(ZColor, alpha), null, geo);
     }
 
     void DrawNumber(DrawingContext ctx, AgentState state)
@@ -322,11 +391,11 @@ public sealed class BotHead : Control
     void Tint(int hue)
     {
         _accent = new HslColor(1, hue, 0.75, 0.6).ToRgb();
-        _numberInk = new HslColor(1, hue, 0.35, 0.4).ToRgb();
+        _numberInk = new HslColor(1, hue, 0.4, 0.36).ToRgb();
         _shell = Vertical(
-            new HslColor(1, hue, 0.45, 0.94).ToRgb(),
-            new HslColor(1, hue, 0.32, 0.82).ToRgb(),
-            new HslColor(1, hue, 0.22, 0.64).ToRgb());
+            new HslColor(1, hue, 0.6, 0.92).ToRgb(),
+            new HslColor(1, hue, 0.45, 0.77).ToRgb(),
+            new HslColor(1, hue, 0.32, 0.58).ToRgb());
     }
 
     static LinearGradientBrush Vertical(string top, string middle, string bottom) =>
@@ -362,6 +431,7 @@ public sealed class BotHead : Control
         AgentState.WaitingPr => "PR",
         AgentState.WaitingTask => "waiting",
         AgentState.Done => "done",
+        AgentState.Sleeping => "asleep",
         AgentState.Offline => "offline",
         _ => null,
     };
@@ -373,6 +443,7 @@ public sealed class BotHead : Control
         AgentState.WaitingAgent or AgentState.WaitingPr or AgentState.WaitingTask => Color.Parse("#FFC23D"),
         AgentState.Done => Color.Parse("#4DF0A0"),
         AgentState.Idle => Color.Parse("#7FB4D9"),
+        AgentState.Sleeping => Color.Parse("#A9A3FF"),
         _ => Color.Parse("#7A828C"),
     };
 

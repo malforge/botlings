@@ -58,8 +58,13 @@ public static class ServerHost
                 if (cwd is null || hookEvent is null)
                     return Results.BadRequest();
 
-                registry.Update(cwd, current => HookMapper.Apply(
-                    current, hookEvent, Str(root, "tool_name"), Str(root, "notification_type"), Str(root, "message")));
+                var transcript = Str(root, "transcript_path");
+                registry.Update(cwd, current =>
+                {
+                    var next = HookMapper.Apply(
+                        current, hookEvent, Str(root, "tool_name"), Str(root, "notification_type"), Str(root, "message")) ?? current;
+                    return next with { LastHook = DateTimeOffset.Now, TranscriptPath = transcript ?? next.TranscriptPath, Silent = false };
+                });
                 return Results.NoContent();
             }
         });

@@ -16,6 +16,9 @@ public partial class MainWindow : Window
     readonly BotHeadsConfig _config;
     readonly Dictionary<string, BotHead> _heads = new(StringComparer.OrdinalIgnoreCase);
     readonly Stopwatch _clock = Stopwatch.StartNew();
+    /// <summary>Scales every head's motion; the overlay sits in view all day and should stay calm.</summary>
+    const double AnimationSpeed = 0.6;
+
     readonly DispatcherTimer _animation;
     readonly DispatcherTimer _savePosition;
     Point? _pressedAt;
@@ -90,11 +93,18 @@ public partial class MainWindow : Window
     void Animate()
     {
         var t = _clock.Elapsed.TotalSeconds;
+        // Sleeping heads ride along on frames drawn for others; alone, they cost nothing.
+        var othersMoving = _heads.Values.Any(h => h.Animated && !h.Dozing);
         foreach (var head in _heads.Values)
         {
-            if (!head.Animated)
+            if (head.Dozing && head.LowPower != !othersMoving)
+            {
+                head.LowPower = !othersMoving;
+                head.InvalidateVisual();
+            }
+            if (!head.Animated || (head.Dozing && !othersMoving))
                 continue;
-            head.Phase = t;
+            head.Phase = t * AnimationSpeed;
             head.InvalidateVisual();
         }
     }

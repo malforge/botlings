@@ -36,19 +36,56 @@ public sealed class BotHeadsConfig
     public static BotHeadsConfig Load()
     {
         if (File.Exists(FilePath))
-            return JsonSerializer.Deserialize<BotHeadsConfig>(File.ReadAllText(FilePath), Json) ?? new();
+        {
+            var loaded = JsonSerializer.Deserialize<BotHeadsConfig>(File.ReadAllText(FilePath), Json) ?? new();
+            loaded._path = FilePath;
+            return loaded;
+        }
 
         var config = Profile is null
             ? new BotHeadsConfig { Agents = DefaultAgents() }
             : new BotHeadsConfig { Port = FreePort(7778) };
+        config._path = FilePath;
         config.Save();
         return config;
     }
 
+    /// <summary>Guards <see cref="Agents"/> and the file, which the UI and the server both write.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Lock Gate { get; } = new();
+
+    /// <summary>Where <see cref="Save"/> writes. Only a config from <see cref="Load"/> has one, so one built in code never touches the file.</summary>
+    string? _path;
+
     public void Save()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+        if (_path is null)
+            return;
+        lock (Gate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            File.WriteAllText(_path, JsonSerializer.Serialize(this, Json));
+        }
+    }
+
+    /// <summary>A copy of <see cref="Agents"/> that is safe to read while another thread changes it.</summary>
+    public IReadOnlyList<AgentMapping> Mappings
+    {
+        get { lock (Gate) return [.. Agents]; }
+    }
+
+    /// <summary>Records an agent's chosen hue, adding a mapping for an agent that had none.</summary>
+    public void SetHue(string name, string folder, int hue)
+    {
+        lock (Gate)
+        {
+            var i = Agents.FindIndex(a => a.Name == name);
+            if (i >= 0)
+                Agents[i] = Agents[i] with { Hue = hue };
+            else
+                Agents.Add(new AgentMapping(folder, name, hue));
+        }
+        Save();
     }
 
     static int FreePort(int from)
