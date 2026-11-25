@@ -69,6 +69,7 @@ public sealed class BotHeadsConfig
     }
 
     /// <summary>A copy of <see cref="Agents"/> that is safe to read while another thread changes it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<AgentMapping> Mappings
     {
         get { lock (Gate) return [.. Agents]; }

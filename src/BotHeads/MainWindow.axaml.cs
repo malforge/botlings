@@ -45,6 +45,8 @@ public partial class MainWindow : Window
         _animation = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Animate());
         _animation.Start();
 
+        Opened += (_, _) => MacWindow.FloatOverAllSpaces(this);
+
         if (config.WindowX is { } x && config.WindowY is { } y)
             Position = new PixelPoint((int)x, (int)y);
         else
