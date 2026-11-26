@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using BotHeads.Model;
@@ -23,6 +25,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer _savePosition;
     Point? _pressedAt;
     PointerPressedEventArgs? _press;
+    int _pressClicks;
 
     public MainWindow() : this(new BotHeadsConfig(), new AgentRegistry(new BotHeadsConfig())) { }
 
@@ -35,6 +38,7 @@ public partial class MainWindow : Window
 
         foreach (var agent in registry.All())
             Show(agent);
+        ApplyScale(HeadScale.Snap(config.Scale));
 
         registry.Changed += agent => Dispatcher.UIThread.Post(() => Show(agent));
 
@@ -56,7 +60,7 @@ public partial class MainWindow : Window
 
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMoved;
-        PointerReleased += (_, _) => { _pressedAt = null; _press = null; };
+        PointerReleased += OnPointerReleased;
         PositionChanged += (_, e) =>
         {
             _config.WindowX = e.Point.X;
@@ -69,12 +73,80 @@ public partial class MainWindow : Window
 
     void PlaceTopCentre()
     {
-        if (Screens.Primary is not { } screen)
-            return;
+        if (TopCentre(Screens.Primary) is { } target)
+            Position = target;
+    }
+
+    /// <summary>
+    /// The top centre of a screen's working area, which leaves out a top taskbar on Windows and the menu bar, with
+    /// the notch, on macOS.
+    /// </summary>
+    PixelPoint? TopCentre(Screen? screen)
+    {
+        if (screen is null)
+            return null;
         var area = screen.WorkingArea;
         var width = (int)(Bounds.Width * screen.Scaling);
-        Position = new PixelPoint(area.X + (area.Width - width) / 2, area.Y + 8);
+        return new PixelPoint(area.X + (area.Width - width) / 2, area.Y + (int)(8 * screen.Scaling));
     }
+
+    DispatcherTimer? _glide;
+    Action? _glideDone;
+
+    /// <summary>Slides the strip to the top centre of the screen it is on.</summary>
+    void GlideToTopCentre()
+    {
+        if (TopCentre(Screens.ScreenFromWindow(this) ?? Screens.Primary) is { } target)
+            Glide(target, 1, 1, 0.45);
+    }
+
+    /// <summary>Moves, fades and scales the strip, easing out; a newer glide or a drag cuts the running one short.</summary>
+    void Glide(PixelPoint target, double opacity, double scale, double seconds, Action? done = null)
+    {
+        FinishGlide();
+        var from = Position;
+        var fromOpacity = Opacity;
+        var fromScale = (Root.RenderTransform as ScaleTransform)?.ScaleX ?? 1;
+        var clock = Stopwatch.StartNew();
+        _glideDone = done;
+        _glide = new DispatcherTimer(TimeSpan.FromMilliseconds(15), DispatcherPriority.Render, (_, _) =>
+        {
+            var t = Math.Min(1, clock.Elapsed.TotalSeconds / seconds);
+            var eased = 1 - Math.Pow(1 - t, 3);
+            Position = new PixelPoint(
+                from.X + (int)Math.Round((target.X - from.X) * eased),
+                from.Y + (int)Math.Round((target.Y - from.Y) * eased));
+            Opacity = fromOpacity + (opacity - fromOpacity) * eased;
+            SetShrink(fromScale + (scale - fromScale) * eased);
+            if (t >= 1)
+                FinishGlide();
+        });
+        _glide.Start();
+    }
+
+    void SetShrink(double scale) => Root.RenderTransform = scale >= 1 ? null : new ScaleTransform(scale, scale);
+
+    void FinishGlide()
+    {
+        _glide?.Stop();
+        _glide = null;
+        var done = _glideDone;
+        _glideDone = null;
+        done?.Invoke();
+    }
+
+    /// <summary>Where the strip shrinks into: its centre on the tray icon's corner of the screen it is on.</summary>
+    PixelPoint TrayTarget(PixelPoint rest)
+    {
+        if ((Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } screen)
+            return rest;
+        var corner = TrayCorner.For(screen.Bounds, screen.WorkingArea, OperatingSystem.IsMacOS());
+        var size = PixelSize.FromSize(Bounds.Size, screen.Scaling);
+        return new PixelPoint(corner.X - size.Width / 2, corner.Y - size.Height / 2);
+    }
+
+    PixelPoint? _rest;
+    const double TraySeconds = 0.6, IconScale = 0.1;
 
     void Show(AgentSnapshot agent)
     {
@@ -88,6 +160,63 @@ public partial class MainWindow : Window
             head.Agent = agent;
         }
         Place(head);
+    }
+
+    void ApplyScale(double scale)
+    {
+        _config.Scale = scale;
+        Zoom.LayoutTransform = new ScaleTransform(scale, scale);
+        Remote.CanGrow = scale < HeadScale.Largest;
+        Remote.CanShrink = scale > HeadScale.Smallest;
+    }
+
+    /// <summary>Resizes the heads, keeping the remote where it is on screen.</summary>
+    void Resize(double scale)
+    {
+        if (scale == _config.Scale)
+            return;
+        var scaling = RenderScaling;
+        var right = Position.X + (int)Math.Round(Bounds.Width * scaling);
+        ApplyScale(scale);
+        _config.Save();
+        Dispatcher.UIThread.Post(
+            () => Position = new PixelPoint(right - (int)Math.Round(Bounds.Width * scaling), Position.Y),
+            DispatcherPriority.Background);
+    }
+
+    /// <summary>Shows or hides the whole app; hidden, only the tray icon is left.</summary>
+    public void SetHidden(bool hidden)
+    {
+        _config.Hidden = hidden;
+        _config.Save();
+        if (hidden)
+        {
+            if (!IsVisible)
+                return;
+            var rest = _rest ?? Position;
+            _rest = rest;
+            Glide(TrayTarget(rest), 0, IconScale, TraySeconds, () =>
+            {
+                Hide();
+                Position = rest;
+                Opacity = 1;
+                SetShrink(1);
+                _rest = null;
+            });
+        }
+        else
+        {
+            if (IsVisible && _glide is null)
+                return;
+            var rest = _rest ?? Position;
+            _rest = rest;
+            FinishGlide();
+            Position = TrayTarget(rest);
+            Opacity = 0;
+            SetShrink(IconScale);
+            Show();
+            Glide(rest, 1, 1, TraySeconds, () => _rest = null);
+        }
     }
 
     /// <summary>Keeps the head at its <see cref="AgentOrder"/> place, so every machine shows the strip in the same order.</summary>
@@ -137,6 +266,33 @@ public partial class MainWindow : Window
 
         _pressedAt = e.GetPosition(this);
         _press = e;
+        _pressClicks = e.ClickCount;
+    }
+
+    // A click on a remote button that never became a drag presses it; the second click of a double-click is ignored.
+    void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        var button = _pressedAt is not null && _pressClicks == 1 && e.InitialPressMouseButton == MouseButton.Left
+            && (e.Source as Visual)?.FindAncestorOfType<RemoteControl>(includeSelf: true) is { } remote
+            ? remote.ButtonAt(e.GetPosition(remote))
+            : null;
+        _pressedAt = null;
+        _press = null;
+        switch (button)
+        {
+            case RemoteButton.Hide:
+                SetHidden(true);
+                break;
+            case RemoteButton.Bigger:
+                Resize(HeadScale.Bigger(_config.Scale));
+                break;
+            case RemoteButton.Smaller:
+                Resize(HeadScale.Smaller(_config.Scale));
+                break;
+            case RemoteButton.Home:
+                GlideToTopCentre();
+                break;
+        }
     }
 
     // The window drag starts only once the pointer travels, so a double-click never begins a move.
@@ -153,11 +309,12 @@ public partial class MainWindow : Window
             return;
         _pressedAt = null;
         _press = null;
+        FinishGlide();
         BeginMoveDrag(press);
     }
 
     void OnOpenConfig(object? sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo(BotHeadsConfig.FilePath) { UseShellExecute = true });
 
-    void OnQuit(object? sender, RoutedEventArgs e) => Close();
+    void OnQuit(object? sender, RoutedEventArgs e) => App.Quit();
 }

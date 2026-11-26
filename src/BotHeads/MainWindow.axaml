@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:BotHeads.Views"
         x:Class="BotHeads.MainWindow"
         Title="BotHeads"
         WindowDecorations="None"
@@ -15,5 +16,10 @@
             <MenuItem Header="Quit" Click="OnQuit" />
         </ContextMenu>
     </Window.ContextMenu>
-    <StackPanel x:Name="Heads" Orientation="Horizontal" Spacing="4" Margin="6" />
+    <StackPanel x:Name="Root" Orientation="Horizontal" Spacing="4" Margin="6">
+        <LayoutTransformControl x:Name="Zoom">
+            <StackPanel x:Name="Heads" Orientation="Horizontal" Spacing="4" />
+        </LayoutTransformControl>
+        <views:RemoteControl x:Name="Remote" VerticalAlignment="Top" Margin="0,8,0,0" />
+    </StackPanel>
 </Window>

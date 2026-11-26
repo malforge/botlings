@@ -19,6 +19,12 @@ public sealed class BotHeadsConfig
     public double? WindowX { get; set; }
     public double? WindowY { get; set; }
 
+    /// <summary>Whether the whole app is hidden; the tray icon brings it back.</summary>
+    public bool Hidden { get; set; }
+
+    /// <summary>The heads' size, one of <see cref="HeadScale.Steps"/>.</summary>
+    public double Scale { get; set; } = 1.0;
+
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
     /// <summary>
