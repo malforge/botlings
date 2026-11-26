@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -14,6 +15,9 @@ public sealed class PeerSync : IDisposable
 {
     public const string TokenHeader = "X-BotHeads-Token";
 
+    /// <summary>The sender's own listening port, so the receiver can push back to it.</summary>
+    public const string PortHeader = "X-BotHeads-Port";
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
@@ -23,6 +27,8 @@ public sealed class PeerSync : IDisposable
     readonly AgentRegistry _registry;
     readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
     readonly ConcurrentDictionary<string, DateTimeOffset> _lastSeen = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Where each host last pushed from, so a peer on DHCP needs no fixed address in the config.</summary>
+    readonly ConcurrentDictionary<string, string> _learned = new(StringComparer.OrdinalIgnoreCase);
     readonly Timer _timer;
 
     public PeerSync(BotHeadsConfig config, AgentRegistry registry)
@@ -30,12 +36,25 @@ public sealed class PeerSync : IDisposable
         _config = config;
         _registry = registry;
         _http.DefaultRequestHeaders.Add(TokenHeader, config.Token);
+        _http.DefaultRequestHeaders.Add(PortHeader, config.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
         registry.Changed += a => { if (!a.Remote) _ = PushAsync([a]); };
         _timer = new Timer(_ => Tick(), null, TimeSpan.FromSeconds(2), Heartbeat);
     }
 
-    public void Receive(IReadOnlyList<AgentSnapshot> snapshots)
+    /// <summary>Every base URL this machine pushes to: the configured peers and the ones that pushed here.</summary>
+    public IReadOnlyList<string> Targets =>
+        [.. _config.Peers.Select(p => p.TrimEnd('/')).Concat(_learned.Values).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    public void Receive(IReadOnlyList<AgentSnapshot> snapshots, IPAddress? from = null, int? port = null)
     {
+        if (from is not null && port is > 0 and <= 65535)
+        {
+            var address = from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from;
+            var url = new UriBuilder("http", address.ToString(), port.Value).Uri.GetLeftPart(UriPartial.Authority);
+            foreach (var host in snapshots.Select(s => s.Host).Distinct(StringComparer.OrdinalIgnoreCase))
+                _learned[host] = url;
+        }
+
         foreach (var s in snapshots)
         {
             _lastSeen[s.Host] = DateTimeOffset.Now;
@@ -58,11 +77,11 @@ public sealed class PeerSync : IDisposable
 
     async Task PushAsync(IReadOnlyList<AgentSnapshot> snapshots)
     {
-        foreach (var peer in _config.Peers)
+        foreach (var peer in Targets)
         {
             try
             {
-                await _http.PostAsJsonAsync($"{peer.TrimEnd('/')}/peer", snapshots, Json);
+                await _http.PostAsJsonAsync($"{peer}/peer", snapshots, Json);
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
             {

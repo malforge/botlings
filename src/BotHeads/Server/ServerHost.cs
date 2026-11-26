@@ -83,7 +83,8 @@ public static class ServerHost
                 var given = Encoding.UTF8.GetBytes(request.Headers[PeerSync.TokenHeader].ToString());
                 if (!CryptographicOperations.FixedTimeEquals(given, expected))
                     return Results.Unauthorized();
-                sync.Receive(snapshots);
+                var port = int.TryParse(request.Headers[PeerSync.PortHeader].ToString(), out var p) ? p : (int?)null;
+                sync.Receive(snapshots, request.HttpContext.Connection.RemoteIpAddress, port);
                 return Results.NoContent();
             });
         }
