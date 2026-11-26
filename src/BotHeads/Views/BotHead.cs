@@ -12,7 +12,7 @@ namespace BotHeads.Views;
 /// </summary>
 public sealed class BotHead : Control
 {
-    const double W = 84, H = 118, Cx = W / 2;
+    const double W = 104, H = 142, Cx = W / 2;
     const double HeadTop = 8, HeadBottom = 68, HeadHalfWidth = 29;
     const double VisorY = 45, EyeY = 40.5, EyeDx = 10.5, MouthY = 53;
 
@@ -113,7 +113,7 @@ public sealed class BotHead : Control
         DrawLabel(ctx, _agent.Name, 86, 12, Brushes.White);
         var detail = _agent.Silent && emote is null ? "silent?" : _agent.Detail ?? Badge(state);
         if (detail is not null)
-            DrawLabel(ctx, detail, 102, 10, new SolidColorBrush(StateColor(state)));
+            DrawDetail(ctx, detail, 102, new SolidColorBrush(StateColor(state)));
     }
 
     static void DrawShadow(DrawingContext ctx, double hover)
@@ -418,6 +418,24 @@ public sealed class BotHead : Control
         var w = Math.Min(ft.Width + 10, W);
         ctx.DrawRectangle(Pill, null, new Rect(Cx - w / 2, y, w, ft.Height + 2), 7, 7);
         ctx.DrawText(ft, new Point(Cx - ft.Width / 2, y + 1));
+    }
+
+    /// <summary>
+    /// The state's detail, wrapped to at most three lines so an agent's sentence stays readable. The head's height
+    /// always leaves room for all three, so a longer detail never moves the strip.
+    /// </summary>
+    static void DrawDetail(DrawingContext ctx, string text, double y, IBrush brush)
+    {
+        var ft = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, 10, brush)
+        {
+            MaxTextWidth = W - 10,
+            MaxLineCount = 3,
+            Trimming = TextTrimming.CharacterEllipsis,
+            TextAlignment = TextAlignment.Center,
+        };
+        var w = Math.Min(ft.WidthIncludingTrailingWhitespace + 10, W);
+        ctx.DrawRectangle(Pill, null, new Rect(Cx - w / 2, y, w, ft.Height + 2), 7, 7);
+        ctx.DrawText(ft, new Point(Cx - (W - 10) / 2, y + 1));
     }
 
     static string? Badge(AgentState state) => state switch
