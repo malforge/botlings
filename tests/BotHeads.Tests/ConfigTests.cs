@@ -13,4 +13,19 @@ public class ConfigTests
 
         Assert.DoesNotContain("Mappings", json);
     }
+
+    [Fact]
+    public void The_layout_is_saved_by_name_and_read_back()
+    {
+        var json = JsonSerializer.Serialize(new BotHeadsConfig { Layout = HeadLayout.Vertical });
+
+        Assert.Contains("\"Vertical\"", json);
+        Assert.Equal(HeadLayout.Vertical, JsonSerializer.Deserialize<BotHeadsConfig>(json)!.Layout);
+    }
+
+    [Fact]
+    public void The_layout_defaults_to_a_row()
+    {
+        Assert.Equal(HeadLayout.Horizontal, JsonSerializer.Deserialize<BotHeadsConfig>("{}")!.Layout);
+    }
 }

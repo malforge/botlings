@@ -29,6 +29,9 @@ public partial class App : Application
             var toggle = new NativeMenuItem(AppMenu.Hide);
             void Sync() => toggle.Header = window.IsVisible ? AppMenu.Hide : AppMenu.Show;
             toggle.Click += (_, _) => { window.SetHidden(window.IsVisible); Sync(); };
+            var layout = new NativeMenuItem(AppMenu.SwitchTo(window.Layout));
+            layout.Click += (_, _) => window.ToggleLayout();
+            window.LayoutChanged += () => layout.Header = AppMenu.SwitchTo(window.Layout);
             var forget = new NativeMenuItem(AppMenu.Forget);
             forget.Click += (_, _) => window.ForgetOffline();
             var config = new NativeMenuItem(AppMenu.OpenConfig);
@@ -40,7 +43,7 @@ public partial class App : Application
             {
                 Icon = TrayIconImage.Create(),
                 ToolTipText = BotHeadsConfig.Profile is { } profile ? $"BotHeads ({profile})" : "BotHeads",
-                Menu = new NativeMenu { Items = { toggle, forget, config, new NativeMenuItemSeparator(), quit } },
+                Menu = new NativeMenu { Items = { toggle, layout, forget, config, new NativeMenuItemSeparator(), quit } },
             };
             tray.Clicked += (_, _) => { window.SetHidden(window.IsVisible); Sync(); };
             window.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) Sync(); };

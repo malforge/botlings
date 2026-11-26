@@ -32,7 +32,7 @@ public sealed class RemoteControl : Control
         set { _canShrink = value; InvalidateVisual(); }
     }
 
-    public RemoteControl() => ToolTip.SetTip(this, "Menu: hide, forget offline heads, config, quit\n+ bigger heads\n- smaller heads\nTarget: back to the top centre");
+    public RemoteControl() => ToolTip.SetTip(this, "Menu: hide, layout, forget offline heads, config, quit\n+ bigger heads\n- smaller heads\nTarget: back to the default position");
 
     /// <summary>The button under a point in this control's coordinates, if any.</summary>
     public RemoteButton? ButtonAt(Point p)

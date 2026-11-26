@@ -25,6 +25,10 @@ public sealed class BotHeadsConfig
     /// <summary>The heads' size, one of <see cref="HeadScale.Steps"/>.</summary>
     public double Scale { get; set; } = 1.0;
 
+    /// <summary>Whether the heads line up in a row or a column under the remote.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<HeadLayout>))]
+    public HeadLayout Layout { get; set; }
+
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
     /// <summary>

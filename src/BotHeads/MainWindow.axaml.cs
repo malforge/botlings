@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -40,6 +41,7 @@ public partial class MainWindow : Window
         foreach (var agent in registry.All())
             Show(agent);
         ApplyScale(HeadScale.Snap(config.Scale));
+        Heads.Orientation = config.Layout == HeadLayout.Vertical ? Orientation.Vertical : Orientation.Horizontal;
 
         registry.Changed += agent => Dispatcher.UIThread.Post(() => Show(agent));
         registry.Removed += key => Dispatcher.UIThread.Post(() => Forget(key));
@@ -54,7 +56,7 @@ public partial class MainWindow : Window
         if (config.WindowX is { } x && config.WindowY is { } y)
             Position = new PixelPoint((int)x, (int)y);
         else
-            Opened += (_, _) => Dispatcher.UIThread.Post(PlaceTopCentre, DispatcherPriority.Background);
+            Opened += (_, _) => Dispatcher.UIThread.Post(PlaceHome, DispatcherPriority.Background);
 
         _savePosition = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
         {
@@ -75,33 +77,28 @@ public partial class MainWindow : Window
         Closing += (_, _) => _config.Save();
     }
 
-    void PlaceTopCentre()
+    void PlaceHome()
     {
-        if (TopCentre(Screens.Primary) is { } target)
+        if (Home(Screens.Primary) is { } target)
             Position = target;
     }
 
-    /// <summary>
-    /// The top centre of a screen's working area, which leaves out a top taskbar on Windows and the menu bar, with
-    /// the notch, on macOS.
-    /// </summary>
-    PixelPoint? TopCentre(Screen? screen)
+    /// <summary>The <see cref="HomeSpot"/> on a screen for the current layout.</summary>
+    PixelPoint? Home(Screen? screen)
     {
         if (screen is null)
             return null;
-        var area = screen.WorkingArea;
         var units = PositionUnitsPerDip();
-        var width = (int)Math.Round(Bounds.Width * units);
-        return new PixelPoint(area.X + (area.Width - width) / 2, area.Y + (int)Math.Round(8 * units));
+        return HomeSpot.For(screen.WorkingArea, PixelSize.FromSize(Bounds.Size, units), _config.Layout, (int)Math.Round(8 * units));
     }
 
     DispatcherTimer? _glide;
     Action? _glideDone;
 
-    /// <summary>Slides the strip to the top centre of the screen it is on.</summary>
-    void GlideToTopCentre()
+    /// <summary>Slides the strip to its home spot on the screen it is on.</summary>
+    void GlideHome()
     {
-        if (TopCentre(Screens.ScreenFromWindow(this) ?? Screens.Primary) is { } target)
+        if (Home(Screens.ScreenFromWindow(this) ?? Screens.Primary) is { } target)
             Glide(target, 1, 1, 0.45);
     }
 
@@ -219,6 +216,26 @@ public partial class MainWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
     }
 
+    /// <summary>Raised when the layout changes, so the tray menu can relabel its switch.</summary>
+    public event Action? LayoutChanged;
+
+    public HeadLayout Layout => _config.Layout;
+
+    /// <summary>Lines the heads up in a row or a column, keeping the remote where it is on screen.</summary>
+    public void SetLayout(HeadLayout layout)
+    {
+        if (layout == _config.Layout)
+            return;
+        _config.Layout = layout;
+        _config.Save();
+        Heads.Orientation = layout == HeadLayout.Vertical ? Orientation.Vertical : Orientation.Horizontal;
+        FitAroundCentre();
+        LayoutChanged?.Invoke();
+    }
+
+    public void ToggleLayout() =>
+        SetLayout(_config.Layout == HeadLayout.Vertical ? HeadLayout.Horizontal : HeadLayout.Vertical);
+
     /// <summary>Shows or hides the whole app; hidden, only the tray icon is left.</summary>
     public void SetHidden(bool hidden)
     {
@@ -322,7 +339,7 @@ public partial class MainWindow : Window
                 Resize(HeadScale.Smaller(_config.Scale));
                 break;
             case RemoteButton.Home:
-                GlideToTopCentre();
+                GlideHome();
                 break;
         }
     }
@@ -363,12 +380,15 @@ public partial class MainWindow : Window
     {
         var hide = new MenuItem { Header = AppMenu.Hide };
         hide.Click += (_, _) => SetHidden(true);
+        var layout = new MenuItem { Header = AppMenu.SwitchTo(_config.Layout) };
+        layout.Click += (_, _) => ToggleLayout();
+        LayoutChanged += () => layout.Header = AppMenu.SwitchTo(_config.Layout);
         var forget = new MenuItem { Header = AppMenu.Forget };
         forget.Click += (_, _) => ForgetOffline();
         var config = new MenuItem { Header = AppMenu.OpenConfig };
         config.Click += (_, _) => OpenConfig();
         var quit = new MenuItem { Header = AppMenu.Quit };
         quit.Click += (_, _) => App.Quit();
-        return new ContextMenu { ItemsSource = new Control[] { hide, forget, config, new Separator(), quit } };
+        return new ContextMenu { ItemsSource = new Control[] { hide, layout, forget, config, new Separator(), quit } };
     }
 }
