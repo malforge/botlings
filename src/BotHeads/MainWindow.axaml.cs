@@ -25,7 +25,6 @@ public partial class MainWindow : Window
     readonly DispatcherTimer _savePosition;
     Point? _pressedAt;
     PointerPressedEventArgs? _press;
-    int _pressClicks;
 
     public MainWindow() : this(new BotHeadsConfig(), new AgentRegistry(new BotHeadsConfig())) { }
 
@@ -179,9 +178,16 @@ public partial class MainWindow : Window
         var right = Position.X + (int)Math.Round(Bounds.Width * scaling);
         ApplyScale(scale);
         _config.Save();
-        Dispatcher.UIThread.Post(
-            () => Position = new PixelPoint(right - (int)Math.Round(Bounds.Width * scaling), Position.Y),
-            DispatcherPriority.Background);
+
+        // Size and place the window in one step. Left to SizeToContent, macOS applies the new frame some time later,
+        // and until then clicks on the remote land on whatever the stale frame has under them.
+        Root.Measure(Size.Infinity);
+        var size = Root.DesiredSize;
+        SizeToContent = SizeToContent.Manual;
+        Width = size.Width;
+        Height = size.Height;
+        Position = new PixelPoint(right - (int)Math.Round(size.Width * scaling), Position.Y);
+        SizeToContent = SizeToContent.WidthAndHeight;
     }
 
     /// <summary>Shows or hides the whole app; hidden, only the tray icon is left.</summary>
@@ -266,13 +272,12 @@ public partial class MainWindow : Window
 
         _pressedAt = e.GetPosition(this);
         _press = e;
-        _pressClicks = e.ClickCount;
     }
 
-    // A click on a remote button that never became a drag presses it; the second click of a double-click is ignored.
+    // A click on a remote button that never became a drag presses it, however quickly it follows the last one.
     void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        var button = _pressedAt is not null && _pressClicks == 1 && e.InitialPressMouseButton == MouseButton.Left
+        var button = _pressedAt is not null && e.InitialPressMouseButton == MouseButton.Left
             && (e.Source as Visual)?.FindAncestorOfType<RemoteControl>(includeSelf: true) is { } remote
             ? remote.ButtonAt(e.GetPosition(remote))
             : null;
