@@ -33,11 +33,7 @@ public partial class MainWindow : Window
         if (BotHeadsConfig.Profile is { } profile)
             Title = $"BotHeads ({profile})";
 
-        var order = config.Agents.Select(a => a.Name).ToList();
-        foreach (var agent in registry.All()
-            .OrderBy(a => a.Remote)
-            .ThenBy(a => order.IndexOf(a.Name) is var i and >= 0 ? i : int.MaxValue)
-            .ThenBy(a => a.Name))
+        foreach (var agent in registry.All())
             Show(agent);
 
         registry.Changed += agent => Dispatcher.UIThread.Post(() => Show(agent));
@@ -82,14 +78,29 @@ public partial class MainWindow : Window
 
     void Show(AgentSnapshot agent)
     {
-        if (_heads.TryGetValue(agent.Key, out var head))
+        if (!_heads.TryGetValue(agent.Key, out var head))
+        {
+            head = new BotHead(agent);
+            _heads[agent.Key] = head;
+        }
+        else
         {
             head.Agent = agent;
-            return;
         }
-        head = new BotHead(agent);
-        _heads[agent.Key] = head;
-        Heads.Children.Add(head);
+        Place(head);
+    }
+
+    /// <summary>Keeps the head at its <see cref="AgentOrder"/> place, so every machine shows the strip in the same order.</summary>
+    void Place(BotHead head)
+    {
+        var others = Heads.Children.OfType<BotHead>().Where(h => h != head);
+        var index = others.Count(h => AgentOrder.Comparer.Compare(h.Agent, head.Agent) < 0);
+        var current = Heads.Children.IndexOf(head);
+        if (current == index)
+            return;
+        if (current >= 0)
+            Heads.Children.RemoveAt(current);
+        Heads.Children.Insert(index, head);
     }
 
     void Animate()
