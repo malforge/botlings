@@ -35,11 +35,15 @@ public sealed class AgentRegistry
         }
         Restore();
         _save = new Timer(_ => Save());
-        Changed += a => { if (!a.Remote) _save.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan); };
+        Changed += _ => _save.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
+        Removed += _ => _save.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
         _silence = new Timer(_ => { var now = DateTimeOffset.Now; CheckSilence(now); CheckSleep(now); }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
-    /// <summary>Brings back this machine's agents as they were, since a session waiting on the user sends no hook to correct a blank.</summary>
+    /// <summary>
+    /// Brings back this machine's agents as they were, since a session waiting on the user sends no hook to correct a
+    /// blank, and every peer head seen before as offline, so the strip keeps its heads until its peers check in.
+    /// </summary>
     void Restore()
     {
         try
@@ -48,7 +52,17 @@ public sealed class AgentRegistry
                 return;
             foreach (var saved in JsonSerializer.Deserialize<List<AgentSnapshot>>(File.ReadAllText(_statePath), Json) ?? [])
             {
-                if (saved.Remote || !saved.Host.Equals(Host, StringComparison.OrdinalIgnoreCase))
+                if (!saved.Host.Equals(Host, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (saved.Remote && saved.Name.Length > 0 && saved.Host.Length > 0)
+                    {
+                        var key = KeyFor(saved.Host, saved.Name);
+                        _agents[key] = new AgentSnapshot(key, saved.Name, saved.Host, AgentState.Offline, null, saved.Since,
+                            false, Remote: true, saved.Hue, saved.Number, SessionUrl: SessionUrl.IsValid(saved.SessionUrl) ? saved.SessionUrl : null);
+                    }
+                    continue;
+                }
+                if (saved.Remote)
                     continue;
                 var mapping = _config.Mappings.FirstOrDefault(m => m.Name == saved.Name);
                 _agents[saved.Key] = saved with { Hue = mapping?.Hue ?? saved.Hue ?? FreeHue(), Number = mapping?.Number ?? saved.Number };
@@ -60,13 +74,16 @@ public sealed class AgentRegistry
         }
     }
 
+    /// <summary>Writes the state file now rather than after the usual pause.</summary>
+    public void SaveNow() => Save();
+
     void Save()
     {
         if (_statePath is null)
             return;
         try
         {
-            File.WriteAllText(_statePath, JsonSerializer.Serialize(All().Where(a => !a.Remote), Json));
+            File.WriteAllText(_statePath, JsonSerializer.Serialize(All().Select(a => a with { TranscriptPath = a.Remote ? null : a.TranscriptPath }), Json));
         }
         catch (IOException)
         {
@@ -135,6 +152,23 @@ public sealed class AgentRegistry
     }
 
     public event Action<AgentSnapshot>? Changed;
+
+    /// <summary>Raised with the key of each head that <see cref="ForgetOffline"/> removes.</summary>
+    public event Action<string>? Removed;
+
+    /// <summary>Drops every offline head. One that is heard from again comes back.</summary>
+    public void ForgetOffline()
+    {
+        List<string> gone;
+        lock (_gate)
+        {
+            gone = [.. _agents.Values.Where(a => a.State == AgentState.Offline).Select(a => a.Key)];
+            foreach (var key in gone)
+                _agents.Remove(key);
+        }
+        foreach (var key in gone)
+            Removed?.Invoke(key);
+    }
 
     public IReadOnlyList<AgentSnapshot> All()
     {

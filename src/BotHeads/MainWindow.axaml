@@ -10,16 +10,10 @@
         ShowInTaskbar="False"
         CanResize="False"
         SizeToContent="WidthAndHeight">
-    <Window.ContextMenu>
-        <ContextMenu>
-            <MenuItem Header="Open config" Click="OnOpenConfig" />
-            <MenuItem Header="Quit" Click="OnQuit" />
-        </ContextMenu>
-    </Window.ContextMenu>
-    <StackPanel x:Name="Root" Orientation="Horizontal" Spacing="4" Margin="6">
-        <LayoutTransformControl x:Name="Zoom">
+    <StackPanel x:Name="Root" Orientation="Vertical" Spacing="2" Margin="6">
+        <views:RemoteControl x:Name="Remote" HorizontalAlignment="Center" />
+        <LayoutTransformControl x:Name="Zoom" HorizontalAlignment="Center">
             <StackPanel x:Name="Heads" Orientation="Horizontal" Spacing="4" />
         </LayoutTransformControl>
-        <views:RemoteControl x:Name="Remote" VerticalAlignment="Top" Margin="0,8,0,0" />
     </StackPanel>
 </Window>

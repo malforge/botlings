@@ -26,17 +26,21 @@ public partial class App : Application
             var window = new MainWindow(Config, Registry);
             desktop.Exit += (_, _) => Config.Save();
 
-            var toggle = new NativeMenuItem("Hide BotHeads");
-            void Sync() => toggle.Header = window.IsVisible ? "Hide BotHeads" : "Show BotHeads";
+            var toggle = new NativeMenuItem(AppMenu.Hide);
+            void Sync() => toggle.Header = window.IsVisible ? AppMenu.Hide : AppMenu.Show;
             toggle.Click += (_, _) => { window.SetHidden(window.IsVisible); Sync(); };
-            var quit = new NativeMenuItem("Quit");
+            var forget = new NativeMenuItem(AppMenu.Forget);
+            forget.Click += (_, _) => window.ForgetOffline();
+            var config = new NativeMenuItem(AppMenu.OpenConfig);
+            config.Click += (_, _) => window.OpenConfig();
+            var quit = new NativeMenuItem(AppMenu.Quit);
             quit.Click += (_, _) => Quit();
 
             var tray = new TrayIcon
             {
                 Icon = TrayIconImage.Create(),
                 ToolTipText = BotHeadsConfig.Profile is { } profile ? $"BotHeads ({profile})" : "BotHeads",
-                Menu = new NativeMenu { Items = { toggle, quit } },
+                Menu = new NativeMenu { Items = { toggle, forget, config, new NativeMenuItemSeparator(), quit } },
             };
             tray.Clicked += (_, _) => { window.SetHidden(window.IsVisible); Sync(); };
             window.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) Sync(); };

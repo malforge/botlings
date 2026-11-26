@@ -16,6 +16,7 @@ namespace BotHeads;
 public partial class MainWindow : Window
 {
     readonly BotHeadsConfig _config;
+    readonly AgentRegistry _registry;
     readonly Dictionary<string, BotHead> _heads = new(StringComparer.OrdinalIgnoreCase);
     readonly Stopwatch _clock = Stopwatch.StartNew();
     /// <summary>Scales every head's motion; the overlay sits in view all day and should stay calm.</summary>
@@ -40,6 +41,9 @@ public partial class MainWindow : Window
         ApplyScale(HeadScale.Snap(config.Scale));
 
         registry.Changed += agent => Dispatcher.UIThread.Post(() => Show(agent));
+        registry.Removed += key => Dispatcher.UIThread.Post(() => Forget(key));
+        _registry = registry;
+        ContextMenu = BuildMenu();
 
         _animation = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Animate());
         _animation.Start();
@@ -85,8 +89,9 @@ public partial class MainWindow : Window
         if (screen is null)
             return null;
         var area = screen.WorkingArea;
-        var width = (int)(Bounds.Width * screen.Scaling);
-        return new PixelPoint(area.X + (area.Width - width) / 2, area.Y + (int)(8 * screen.Scaling));
+        var units = PositionUnitsPerDip();
+        var width = (int)Math.Round(Bounds.Width * units);
+        return new PixelPoint(area.X + (area.Width - width) / 2, area.Y + (int)Math.Round(8 * units));
     }
 
     DispatcherTimer? _glide;
@@ -140,7 +145,7 @@ public partial class MainWindow : Window
         if ((Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } screen)
             return rest;
         var corner = TrayCorner.For(screen.Bounds, screen.WorkingArea, OperatingSystem.IsMacOS());
-        var size = PixelSize.FromSize(Bounds.Size, screen.Scaling);
+        var size = PixelSize.FromSize(Bounds.Size, PositionUnitsPerDip());
         return new PixelPoint(corner.X - size.Width / 2, corner.Y - size.Height / 2);
     }
 
@@ -153,11 +158,11 @@ public partial class MainWindow : Window
         {
             head = new BotHead(agent);
             _heads[agent.Key] = head;
+            Place(head);
+            FitAroundCentre();
+            return;
         }
-        else
-        {
-            head.Agent = agent;
-        }
+        head.Agent = agent;
         Place(head);
     }
 
@@ -174,19 +179,42 @@ public partial class MainWindow : Window
     {
         if (scale == _config.Scale)
             return;
-        var scaling = RenderScaling;
-        var right = Position.X + (int)Math.Round(Bounds.Width * scaling);
         ApplyScale(scale);
         _config.Save();
+        FitAroundCentre();
+    }
 
-        // Size and place the window in one step. Left to SizeToContent, macOS applies the new frame some time later,
-        // and until then clicks on the remote land on whatever the stale frame has under them.
+    /// <summary>
+    /// How far <see cref="Window.Position"/> moves per device-independent pixel. Read from the window itself, because
+    /// it does not follow RenderScaling on a macOS Retina screen, where scaling by it doubles every shift.
+    /// </summary>
+    double PositionUnitsPerDip()
+    {
+        var origin = this.PointToScreen(new Point(0, 0));
+        var far = this.PointToScreen(new Point(100, 0));
+        var units = (far.X - origin.X) / 100.0;
+        return units > 0 ? units : RenderScaling;
+    }
+
+    /// <summary>
+    /// Resizes the window to its content around its current centre, so the remote stays put above the heads. Size
+    /// and position are set in one step: left to SizeToContent, macOS applies the new frame some time later, and until
+    /// then clicks on the remote land on whatever the stale frame has under them.
+    /// </summary>
+    void FitAroundCentre()
+    {
+        if (!IsVisible || Bounds.Width <= 0)
+            return;
+        var units = PositionUnitsPerDip();
+        var centre = Position.X + Bounds.Width * units / 2;
         Root.Measure(Size.Infinity);
         var size = Root.DesiredSize;
+        if (size.Width == Bounds.Width && size.Height == Bounds.Height)
+            return;
         SizeToContent = SizeToContent.Manual;
         Width = size.Width;
         Height = size.Height;
-        Position = new PixelPoint(right - (int)Math.Round(size.Width * scaling), Position.Y);
+        Position = new PixelPoint((int)Math.Round(centre - size.Width * units / 2), Position.Y);
         SizeToContent = SizeToContent.WidthAndHeight;
     }
 
@@ -285,8 +313,8 @@ public partial class MainWindow : Window
         _press = null;
         switch (button)
         {
-            case RemoteButton.Hide:
-                SetHidden(true);
+            case RemoteButton.Menu:
+                ContextMenu?.Open(this);
                 break;
             case RemoteButton.Bigger:
                 Resize(HeadScale.Bigger(_config.Scale));
@@ -318,8 +346,30 @@ public partial class MainWindow : Window
         BeginMoveDrag(press);
     }
 
-    void OnOpenConfig(object? sender, RoutedEventArgs e) =>
+    public void OpenConfig() =>
         Process.Start(new ProcessStartInfo(BotHeadsConfig.FilePath) { UseShellExecute = true });
 
-    void OnQuit(object? sender, RoutedEventArgs e) => App.Quit();
+    public void ForgetOffline() => _registry.ForgetOffline();
+
+    void Forget(string key)
+    {
+        if (!_heads.Remove(key, out var head))
+            return;
+        Heads.Children.Remove(head);
+        FitAroundCentre();
+    }
+
+    /// <summary>The menu the remote's button and a right-click open; the tray icon shows the same items.</summary>
+    ContextMenu BuildMenu()
+    {
+        var hide = new MenuItem { Header = AppMenu.Hide };
+        hide.Click += (_, _) => SetHidden(true);
+        var forget = new MenuItem { Header = AppMenu.Forget };
+        forget.Click += (_, _) => ForgetOffline();
+        var config = new MenuItem { Header = AppMenu.OpenConfig };
+        config.Click += (_, _) => OpenConfig();
+        var quit = new MenuItem { Header = AppMenu.Quit };
+        quit.Click += (_, _) => App.Quit();
+        return new ContextMenu { ItemsSource = new Control[] { hide, forget, config, new Separator(), quit } };
+    }
 }
