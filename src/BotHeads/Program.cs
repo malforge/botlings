@@ -1,5 +1,6 @@
 ﻿using Avalonia;
 using BotHeads.Model;
+using BotHeads.Platform;
 using BotHeads.Server;
 
 namespace BotHeads;
@@ -13,6 +14,7 @@ class Program
         App.Config = BotHeadsConfig.Load();
         App.Registry = new AgentRegistry(App.Config, AgentRegistry.DefaultStatePath);
         var server = ServerHost.StartAsync(App.Config, App.Registry).GetAwaiter().GetResult();
+        MacDisplay.WaitUntilAwake();
 
         try
         {
