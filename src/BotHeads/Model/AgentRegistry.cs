@@ -37,7 +37,7 @@ public sealed class AgentRegistry
         _save = new Timer(_ => Save());
         Changed += _ => _save.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
         Removed += _ => _save.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
-        _silence = new Timer(_ => { var now = DateTimeOffset.Now; CheckSilence(now); CheckSleep(now); }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+        _silence = new Timer(_ => { var now = DateTimeOffset.Now; CheckSilence(now); CheckSleep(now); DiscoverSessionUrls(); }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
     /// <summary>
@@ -185,6 +185,47 @@ public sealed class AgentRegistry
     }
 
     /// <summary>Applies a local state change for the agent working in <paramref name="workingDirectory"/>.</summary>
+    /// <summary>
+    /// Records the transcript a hook names. A different transcript means a new session in the same folder, so the old
+    /// session's URL no longer applies.
+    /// </summary>
+    public static AgentSnapshot WithTranscript(AgentSnapshot agent, string? transcript) =>
+        transcript is null || transcript == agent.TranscriptPath
+            ? agent
+            : agent with { TranscriptPath = transcript, SessionUrl = agent.TranscriptPath is null ? agent.SessionUrl : null };
+
+    readonly Dictionary<string, long> _scanned = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Fills in the claude.ai URL of every local agent that has none, from its transcript. A transcript is read again
+    /// only once it has grown, since the URL line can first appear partway through a session.
+    /// </summary>
+    public void DiscoverSessionUrls()
+    {
+        foreach (var agent in All().Where(a => !a.Remote && a.SessionUrl is null && a.TranscriptPath is not null))
+        {
+            var path = agent.TranscriptPath!;
+            long length;
+            try { length = new FileInfo(path).Length; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            lock (_scanned)
+            {
+                if (_scanned.TryGetValue(path, out var seen) && seen == length)
+                    continue;
+                _scanned[path] = length;
+            }
+            if (SessionUrlFinder.Find(path) is not { } url)
+                continue;
+            lock (_gate)
+            {
+                if (!_agents.TryGetValue(agent.Key, out var current) || current.SessionUrl is not null || current.TranscriptPath != path)
+                    continue;
+                _agents[agent.Key] = current with { SessionUrl = url };
+            }
+            Changed?.Invoke(All().Single(a => a.Key == agent.Key));
+        }
+    }
+
     public AgentSnapshot Update(string workingDirectory, Func<AgentSnapshot, AgentSnapshot?> change)
     {
         var name = NameFor(workingDirectory);

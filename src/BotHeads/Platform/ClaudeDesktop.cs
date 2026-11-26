@@ -33,12 +33,20 @@ static partial class ClaudeDesktop
         if (window == 0)
             return;
 
+        // The app closes to the tray by hiding its window, which a restore alone does not bring back.
         if (IsIconic(window))
             ShowWindow(window, SwRestore);
+        else if (!IsWindowVisible(window))
+            ShowWindow(window, SwShow);
         SetForegroundWindow(window);
     }
 
     const int SwRestore = 9;
+    const int SwShow = 5;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(nint hWnd);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

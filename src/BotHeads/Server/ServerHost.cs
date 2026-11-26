@@ -65,7 +65,7 @@ public static class ServerHost
                 {
                     var next = HookMapper.Apply(
                         current, hookEvent, Str(root, "tool_name"), Str(root, "notification_type"), Str(root, "message")) ?? current;
-                    return next with { LastHook = DateTimeOffset.Now, TranscriptPath = transcript ?? next.TranscriptPath, Silent = false };
+                    return AgentRegistry.WithTranscript(next, transcript) with { LastHook = DateTimeOffset.Now, Silent = false };
                 });
                 return Results.NoContent();
             }
