@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using BotHeads.Model;
 
 namespace BotHeads.Platform;
 
@@ -8,10 +9,10 @@ static partial class ClaudeDesktop
 {
     public static void Open(string? sessionUrl)
     {
-        if (sessionUrl is not null)
+        if (SessionUrl.IsValid(sessionUrl))
         {
             // claude://claude.ai/<path> opens a claude.ai route inside the desktop app instead of the browser.
-            var inDesktop = "claude://" + sessionUrl["https://".Length..];
+            var inDesktop = "claude://" + sessionUrl!["https://".Length..];
             Process.Start(new ProcessStartInfo(inDesktop) { UseShellExecute = true });
             return;
         }

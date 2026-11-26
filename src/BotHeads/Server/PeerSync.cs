@@ -51,11 +51,11 @@ public sealed class PeerSync : IDisposable
         {
             var address = from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from;
             var url = new UriBuilder("http", address.ToString(), port.Value).Uri.GetLeftPart(UriPartial.Authority);
-            foreach (var host in snapshots.Select(s => s.Host).Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var host in snapshots.Select(PeerInput.Accept).OfType<AgentSnapshot>().Select(s => s.Host).Distinct(StringComparer.OrdinalIgnoreCase))
                 _learned[host] = url;
         }
 
-        foreach (var s in snapshots)
+        foreach (var s in snapshots.Select(PeerInput.Accept).OfType<AgentSnapshot>())
         {
             _lastSeen[s.Host] = DateTimeOffset.Now;
             _registry.ApplyRemote(s);
@@ -75,8 +75,9 @@ public sealed class PeerSync : IDisposable
         }
     }
 
-    async Task PushAsync(IReadOnlyList<AgentSnapshot> snapshots)
+    async Task PushAsync(IReadOnlyList<AgentSnapshot> local)
     {
+        var snapshots = local.Select(PeerInput.Outgoing).ToList();
         foreach (var peer in Targets)
         {
             try

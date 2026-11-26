@@ -212,5 +212,5 @@ public sealed class AgentRegistry
             .MaxBy(h => used.Min(u => Math.Min(Math.Abs(h - u), 360 - Math.Abs(h - u))));
     }
 
-    static string KeyFor(string host, string name) => $"{host}/{name}";
+    public static string KeyFor(string host, string name) => $"{host}/{name}";
 }

@@ -32,11 +32,13 @@ public static class ServerHost
 
         var app = builder.Build();
 
-        // Only this machine's sessions may change its agents.
+        // Only this machine's sessions may change its agents. A browser always marks its requests, so a web page
+        // cannot reach the loopback endpoints from inside the user's own machine either.
         app.Use(async (context, next) =>
         {
             var local = context.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip);
-            if (!local && !context.Request.Path.StartsWithSegments("/peer"))
+            var browser = context.Request.Headers.ContainsKey("Origin") || context.Request.Headers.ContainsKey("Sec-Fetch-Site");
+            if (browser || (!local && !context.Request.Path.StartsWithSegments("/peer")))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
@@ -78,11 +80,19 @@ public static class ServerHost
             app.Lifetime.ApplicationStopping.Register(sync.Dispose);
             var expected = Encoding.UTF8.GetBytes(config.Token);
 
-            app.MapPost("/peer", (HttpRequest request, List<AgentSnapshot> snapshots) =>
+            app.MapPost("/peer", async (HttpRequest request) =>
             {
                 var given = Encoding.UTF8.GetBytes(request.Headers[PeerSync.TokenHeader].ToString());
                 if (!CryptographicOperations.FixedTimeEquals(given, expected))
                     return Results.Unauthorized();
+
+                if (request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+                    limit.MaxRequestBodySize = PeerInput.MaxBodyBytes;
+                List<AgentSnapshot>? snapshots;
+                try { snapshots = await JsonSerializer.DeserializeAsync<List<AgentSnapshot>>(request.Body, PeerSync.Json); }
+                catch (Exception e) when (e is JsonException or BadHttpRequestException) { return Results.BadRequest(); }
+                if (snapshots is null || snapshots.Count > PeerInput.MaxSnapshots)
+                    return Results.BadRequest();
                 var port = int.TryParse(request.Headers[PeerSync.PortHeader].ToString(), out var p) ? p : (int?)null;
                 sync.Receive(snapshots, request.HttpContext.Connection.RemoteIpAddress, port);
                 return Results.NoContent();

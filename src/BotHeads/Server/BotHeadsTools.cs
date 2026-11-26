@@ -29,12 +29,12 @@ public sealed class BotHeadsTools(AgentRegistry registry)
         [Description("Absolute working directory of this session; identifies the agent.")] string workingDirectory,
         [Description("The session's URL, https://claude.ai/code/session_...")] string sessionUrl)
     {
-        if (!Uri.TryCreate(sessionUrl.Trim(), UriKind.Absolute, out var uri)
-            || uri.Scheme != Uri.UriSchemeHttps || uri.Host != "claude.ai" || !uri.AbsolutePath.StartsWith("/code/", StringComparison.Ordinal))
-            return "Expected a https://claude.ai/code/... URL.";
+        var url = sessionUrl.Trim();
+        if (!SessionUrl.IsValid(url))
+            return "Expected a https://claude.ai/code/session_... URL, with nothing after the session id.";
 
-        var result = registry.Update(workingDirectory, current => current with { SessionUrl = uri.ToString() });
-        return $"Double-clicking {result.Name} now opens {uri}.";
+        var result = registry.Update(workingDirectory, current => current with { SessionUrl = url });
+        return $"Double-clicking {result.Name} now opens {url}.";
     }
 
     [McpServerTool(Name = "set_color")]
