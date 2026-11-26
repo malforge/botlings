@@ -17,7 +17,7 @@ public sealed class BotHead : Control
     const double VisorY = 45, EyeY = 40.5, EyeDx = 10.5, MouthY = 53;
 
     static readonly Typeface Face = new("Inter", FontStyle.Normal, FontWeight.SemiBold);
-    static readonly Typeface NumberFace = new("Inter", FontStyle.Normal, FontWeight.Bold);
+    static readonly Typeface NumberFace = new("Inter", FontStyle.Normal, FontWeight.ExtraBold);
     static readonly IBrush Pill = new SolidColorBrush(Color.FromArgb(0xC8, 0x14, 0x17, 0x1C));
     static readonly IBrush ShellOff = Vertical("#C9CED4", "#AEB4BB", "#8B9198");
     static readonly IBrush Visor = Vertical("#20262E", "#07090C", "#151A20");
@@ -199,9 +199,14 @@ public sealed class BotHead : Control
         if (_agent.Number is not { } number)
             return;
         var ink = state == AgentState.Offline ? Color.Parse("#6E747B") : _numberInk;
-        var ft = new FormattedText(number.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, NumberFace, 10, new SolidColorBrush(ink, 0.85));
-        ctx.DrawText(ft, new Point(Cx - ft.Width / 2, 15.5));
+        var glyphs = new FormattedText(number.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight, NumberFace, 15, Brushes.White).BuildGeometry(default);
+        if (glyphs is null)
+            return;
+        // Centred on its ink rather than its line box, in the middle of the forehead above the visor.
+        var bounds = glyphs.Bounds;
+        glyphs.Transform = new TranslateTransform(Cx - bounds.Center.X, 21 - bounds.Center.Y);
+        ctx.DrawGeometry(new SolidColorBrush(ink), null, glyphs);
     }
 
     static void DrawVisorSheen(DrawingContext ctx)
@@ -383,7 +388,7 @@ public sealed class BotHead : Control
     void Tint(int hue)
     {
         _accent = new HslColor(1, hue, 0.75, 0.6).ToRgb();
-        _numberInk = new HslColor(1, hue, 0.4, 0.36).ToRgb();
+        _numberInk = new HslColor(1, hue, 0.45, 0.42).ToRgb();
         _shell = Vertical(
             new HslColor(1, hue, 0.6, 0.92).ToRgb(),
             new HslColor(1, hue, 0.45, 0.77).ToRgb(),
