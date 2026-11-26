@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer _savePosition;
     Point? _pressedAt;
     PointerPressedEventArgs? _press;
+    int _pressClicks;
 
     public MainWindow() : this(new BotHeadsConfig(), new AgentRegistry(new BotHeadsConfig())) { }
 
@@ -290,27 +291,25 @@ public partial class MainWindow : Window
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
-        if (e.ClickCount == 2 && (e.Source as Visual)?.FindAncestorOfType<BotHead>(includeSelf: true) is { } head)
-        {
-            _pressedAt = null;
-            ClaudeDesktop.Open(head.Agent.SessionUrl);
-            e.Handled = true;
-            return;
-        }
-
         _pressedAt = e.GetPosition(this);
         _press = e;
+        _pressClicks = e.ClickCount;
     }
 
-    // A click on a remote button that never became a drag presses it, however quickly it follows the last one.
+    // A click that never became a drag acts on release. A remote button takes every click, however quickly it follows
+    // the last; a head opens its session on the first click only, so a habitual double-click opens it once.
     void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        var button = _pressedAt is not null && e.InitialPressMouseButton == MouseButton.Left
-            && (e.Source as Visual)?.FindAncestorOfType<RemoteControl>(includeSelf: true) is { } remote
+        var clicked = _pressedAt is not null && e.InitialPressMouseButton == MouseButton.Left;
+        var source = e.Source as Visual;
+        var button = clicked && source?.FindAncestorOfType<RemoteControl>(includeSelf: true) is { } remote
             ? remote.ButtonAt(e.GetPosition(remote))
             : null;
+        var head = clicked && _pressClicks == 1 ? source?.FindAncestorOfType<BotHead>(includeSelf: true) : null;
         _pressedAt = null;
         _press = null;
+        if (head is not null)
+            ClaudeDesktop.Open(head.Agent.SessionUrl);
         switch (button)
         {
             case RemoteButton.Menu:
@@ -328,7 +327,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // The window drag starts only once the pointer travels, so a double-click never begins a move.
+    // The window drag starts only once the pointer travels, so a click never begins a move.
     void OnPointerMoved(object? sender, PointerEventArgs e)
     {
         if (_pressedAt is not { } start || _press is not { } press || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)

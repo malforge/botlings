@@ -98,7 +98,7 @@ public class PeerInputTests
     }
 
     [Fact]
-    public void Double_click_refuses_anything_but_a_session_url()
+    public void A_click_refuses_anything_but_a_session_url()
     {
         Assert.True(SessionUrl.IsValid(Session));
         Assert.False(SessionUrl.IsValid("https://claude.ai/new?q=x"));

@@ -2,7 +2,7 @@ namespace BotHeads.Model;
 
 /// <summary>
 /// One agent's state at a point in time. <see cref="Declared"/> marks a state set through MCP, which a Stop hook leaves alone.
-/// <see cref="Emote"/> overrides the face until <see cref="EmoteUntil"/>. <see cref="SessionUrl"/> is where a double-click goes.
+/// <see cref="Emote"/> overrides the face until <see cref="EmoteUntil"/>. <see cref="SessionUrl"/> is where a click on the head goes.
 /// <see cref="Asleep"/> marks an agent that put itself to sleep and has not declared itself awake since.
 /// <see cref="Silent"/> flags a thinking agent that has shown no sign of life for a while, so it may be dead.
 /// </summary>

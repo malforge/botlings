@@ -3,7 +3,7 @@ using Xunit;
 
 namespace BotHeads.Tests;
 
-/// <summary>A session's own transcript names its claude.ai URL, so double-click works without the agent registering it.</summary>
+/// <summary>A session's own transcript names its claude.ai URL, so a click on the head works without the agent registering it.</summary>
 public class SessionDiscoveryTests : IDisposable
 {
     const string Own = "https://claude.ai/code/session_01OwnSessionAbc";

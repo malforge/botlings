@@ -24,7 +24,7 @@ public sealed class BotHeadsTools(AgentRegistry registry)
     }
 
     [McpServerTool(Name = "register_session")]
-    [Description("Tell BotHeads this session's claude.ai URL, so double-clicking its head opens it. Call once per session, with the URL from the Claude-Session line when you have one.")]
+    [Description("Tell BotHeads this session's claude.ai URL, so clicking its head opens it. BotHeads usually finds it in the transcript; call this only to correct it.")]
     public string RegisterSession(
         [Description("Absolute working directory of this session; identifies the agent.")] string workingDirectory,
         [Description("The session's URL, https://claude.ai/code/session_...")] string sessionUrl)
@@ -34,7 +34,7 @@ public sealed class BotHeadsTools(AgentRegistry registry)
             return "Expected a https://claude.ai/code/session_... URL, with nothing after the session id.";
 
         var result = registry.Update(workingDirectory, current => current with { SessionUrl = url });
-        return $"Double-clicking {result.Name} now opens {url}.";
+        return $"Clicking {result.Name} now opens {url}.";
     }
 
     [McpServerTool(Name = "set_color")]

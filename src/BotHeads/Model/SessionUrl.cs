@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace BotHeads.Model;
 
 /// <summary>
-/// The only link BotHeads ever opens. Double-click hands it to the claude:// handler, so anything looser could open
+/// The only link BotHeads ever opens. A click on a head hands it to the claude:// handler, so anything looser could open
 /// another route in Claude Desktop, such as a new chat with a prompt filled in.
 /// </summary>
 public static partial class SessionUrl
