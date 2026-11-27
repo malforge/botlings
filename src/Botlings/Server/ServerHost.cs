@@ -61,7 +61,7 @@ public static class ServerHost
                     return Results.BadRequest();
 
                 var transcript = Str(root, "transcript_path");
-                registry.Update(cwd, current =>
+                registry.Update(cwd, transcript, current =>
                 {
                     var next = HookMapper.Apply(
                         current, hookEvent, Str(root, "tool_name"), Str(root, "notification_type"), Str(root, "message")) ?? current;

@@ -24,6 +24,41 @@ public class AgentRegistryTests
     }
 
     [Fact]
+    public void A_session_that_moves_its_shell_elsewhere_stays_its_own_agent()
+    {
+        var registry = Registry();
+        registry.Update(@"C:\Code\Webshop2", @"C:	\lena.jsonl", a => a with { State = AgentState.Done, TranscriptPath = @"C:	\lena.jsonl" });
+
+        var moved = registry.Update(@"C:\Code\Side\Sidecar", @"C:	\lena.jsonl", a => a with { State = AgentState.Thinking });
+
+        Assert.Equal("Lena", moved.Name);
+        Assert.DoesNotContain(registry.All(), a => a.Name == "Sidecar");
+    }
+
+    [Fact]
+    public void The_folder_agent_keeps_its_own_transcript_when_another_also_claims_it()
+    {
+        var registry = Registry();
+        registry.Update(@"C:\Code\Webshop", null, a => a with { TranscriptPath = @"C:	\lena.jsonl" });
+        registry.Update(@"C:\Code\Webshop2", null, a => a with { TranscriptPath = @"C:	\lena.jsonl" });
+
+        var lena = registry.Update(@"C:\Code\Webshop2", @"C:	\lena.jsonl", a => a with { State = AgentState.Thinking });
+
+        Assert.Equal("Lena", lena.Name);
+    }
+
+    [Fact]
+    public void A_new_transcript_goes_by_folder()
+    {
+        var registry = Registry();
+
+        var ida = registry.Update(@"C:\Code\Webshop", @"C:	
+ew.jsonl", a => a with { State = AgentState.Thinking });
+
+        Assert.Equal("Ida", ida.Name);
+    }
+
+    [Fact]
     public void Peers_cannot_overwrite_this_machines_agents()
     {
         var registry = Registry();

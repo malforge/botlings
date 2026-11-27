@@ -189,7 +189,6 @@ public sealed class AgentRegistry
         return segments.LastOrDefault() ?? "?";
     }
 
-    /// <summary>Applies a local state change for the agent working in <paramref name="workingDirectory"/>.</summary>
     /// <summary>
     /// Records the transcript a hook names. A different transcript means a new session in the same folder, so the old
     /// session's URL no longer applies.
@@ -231,13 +230,26 @@ public sealed class AgentRegistry
         }
     }
 
-    public AgentSnapshot Update(string workingDirectory, Func<AgentSnapshot, AgentSnapshot?> change)
+    /// <summary>Applies a local state change for the agent working in <paramref name="workingDirectory"/>.</summary>
+    public AgentSnapshot Update(string workingDirectory, Func<AgentSnapshot, AgentSnapshot?> change) =>
+        Update(workingDirectory, null, change);
+
+    /// <summary>
+    /// Applies a hook's change to the agent it came from. A hook's working directory follows the session's shell, which
+    /// can move into another folder, so a transcript that already belongs to an agent decides first; the folder decides
+    /// for a new transcript, and for one the folder's own agent holds.
+    /// </summary>
+    public AgentSnapshot Update(string workingDirectory, string? transcript, Func<AgentSnapshot, AgentSnapshot?> change)
     {
         var name = NameFor(workingDirectory);
-        var key = KeyFor(Host, name);
         AgentSnapshot? next;
         lock (_gate)
         {
+            var key = KeyFor(Host, name);
+            if (transcript is not null
+                && _agents.GetValueOrDefault(key)?.TranscriptPath != transcript
+                && _agents.Values.FirstOrDefault(a => !a.Remote && a.TranscriptPath == transcript) is { } owner)
+                key = owner.Key;
             var current = _agents.GetValueOrDefault(key)
                 ?? NewSnapshot(key, name);
             next = change(current);
