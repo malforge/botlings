@@ -15,6 +15,9 @@ public class AgentRegistryTests
     [InlineData(@"C:\Code\Webshop\src\App", "Ida")]
     [InlineData("/Users/x/Code/Webshop2", "Lena")]
     [InlineData(@"C:\Code\Other", "Other")]
+    [InlineData(@"C:\Code\Webshop2\Source\Webshop", "Lena")]
+    [InlineData("/Users/x/Projects/Webshop2/Source/Webshop/Features", "Lena")]
+    [InlineData(@"C:\Code\Webshop\Source\Webshop2", "Ida")]
     public void Name_comes_from_a_whole_folder_segment(string cwd, string name)
     {
         Assert.Equal(name, Registry().NameFor(cwd));

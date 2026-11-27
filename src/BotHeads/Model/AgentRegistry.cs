@@ -175,11 +175,16 @@ public sealed class AgentRegistry
         lock (_gate) return [.. _agents.Values];
     }
 
+    /// <summary>
+    /// The agent for a working directory: the mapping of its outermost folder that has one. A checkout can hold a
+    /// folder named like another checkout (Webshop2/Source/Webshop), and the checkout is the one that names the agent.
+    /// </summary>
     public string NameFor(string workingDirectory)
     {
         var segments = workingDirectory.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (var mapping in _config.Mappings)
-            if (segments.Any(s => s.Equals(mapping.Folder, StringComparison.OrdinalIgnoreCase)))
+        var mappings = _config.Mappings;
+        foreach (var segment in segments)
+            if (mappings.FirstOrDefault(m => m.Folder.Equals(segment, StringComparison.OrdinalIgnoreCase)) is { } mapping)
                 return mapping.Name;
         return segments.LastOrDefault() ?? "?";
     }
