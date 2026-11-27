@@ -38,6 +38,9 @@ public partial class MainWindow : Window
         if (BotlingsConfig.Profile is { } profile)
             Title = $"Botlings ({profile})";
 
+        _skin = SkinFor(config.Skin);
+        _skinWatcher = new SkinWatcher([BotlingsConfig.BundledSkins, BotlingsConfig.UserSkins], TimeSpan.FromMilliseconds(400),
+            () => Dispatcher.UIThread.Post(ReloadSkin));
         foreach (var agent in registry.All())
             Show(agent);
         ApplyScale(BotlingScale.Snap(config.Scale));
@@ -75,6 +78,7 @@ public partial class MainWindow : Window
             _savePosition.Start();
         };
         Closing += (_, _) => _config.Save();
+        Closed += (_, _) => _skinWatcher.Dispose();
     }
 
     void PlaceHome()
@@ -154,7 +158,7 @@ public partial class MainWindow : Window
     {
         if (!_botlings.TryGetValue(agent.Key, out var botling))
         {
-            botling = new Botling(agent);
+            botling = new Botling(agent) { Skin = _skin };
             _botlings[agent.Key] = botling;
             Place(botling);
             FitAroundCentre();
@@ -214,6 +218,63 @@ public partial class MainWindow : Window
         Height = size.Height;
         Position = new PixelPoint((int)Math.Round(centre - size.Width * units / 2), Position.Y);
         SizeToContent = SizeToContent.WidthAndHeight;
+    }
+
+    SkinArt? _skin;
+    readonly SkinWatcher _skinWatcher;
+
+    /// <summary>Raised when the skin changes, so the tray menu can move its check mark.</summary>
+    public event Action? SkinChanged;
+
+    public string? SkinId => _skin?.Files.Id;
+
+    /// <summary>The skins on this machine, read afresh so a folder dropped in shows up the next time a menu opens.</summary>
+    public static IReadOnlyList<SkinFiles> Skins() => SkinFolder.Discover(BotlingsConfig.BundledSkins, BotlingsConfig.UserSkins);
+
+    static SkinArt? SkinFor(string? id) =>
+        id is null ? null : Skins().FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } files ? new SkinArt(files) : null;
+
+    /// <summary>Draws every botling with the skin of that folder name, or the built-in botlings for null.</summary>
+    public void SetSkin(string? id)
+    {
+        _skin = SkinFor(id);
+        _config.Skin = _skin?.Files.Id;
+        _config.Save();
+        foreach (var botling in _botlings.Values)
+            botling.Skin = _skin;
+        SkinChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Reads the chosen skin afresh after its files change. A skin whose folder is gone shows the built-in botlings, and
+    /// stays chosen, so it comes back with its folder.
+    /// </summary>
+    void ReloadSkin()
+    {
+        _skin = SkinFor(_config.Skin);
+        foreach (var botling in _botlings.Values)
+            botling.Skin = _skin;
+        SkinChanged?.Invoke();
+    }
+
+    public static void OpenSkinsFolder()
+    {
+        Directory.CreateDirectory(BotlingsConfig.UserSkins);
+        Process.Start(new ProcessStartInfo(BotlingsConfig.UserSkins) { UseShellExecute = true });
+    }
+
+    /// <summary>The skin choices as menu items: the built-in botlings, each skin found, and the folder to add more to.</summary>
+    Control[] SkinItems()
+    {
+        MenuItem Choice(string header, string? id)
+        {
+            var item = new MenuItem { Header = header, ToggleType = MenuItemToggleType.Radio, IsChecked = string.Equals(SkinId, id, StringComparison.OrdinalIgnoreCase) };
+            item.Click += (_, _) => SetSkin(id);
+            return item;
+        }
+        var open = new MenuItem { Header = AppMenu.OpenSkins };
+        open.Click += (_, _) => OpenSkinsFolder();
+        return [Choice(AppMenu.Classic, null), .. Skins().Select(s => Choice(s.Name, s.Id)), new Separator(), open];
     }
 
     /// <summary>Raised when the layout changes, so the tray menu can relabel its switch.</summary>
@@ -383,12 +444,15 @@ public partial class MainWindow : Window
         var layout = new MenuItem { Header = AppMenu.SwitchTo(_config.Layout) };
         layout.Click += (_, _) => ToggleLayout();
         LayoutChanged += () => layout.Header = AppMenu.SwitchTo(_config.Layout);
+        var skin = new MenuItem { Header = AppMenu.Skin, ItemsSource = SkinItems() };
         var forget = new MenuItem { Header = AppMenu.Forget };
         forget.Click += (_, _) => ForgetOffline();
         var config = new MenuItem { Header = AppMenu.OpenConfig };
         config.Click += (_, _) => OpenConfig();
         var quit = new MenuItem { Header = AppMenu.Quit };
         quit.Click += (_, _) => App.Quit();
-        return new ContextMenu { ItemsSource = new Control[] { hide, layout, forget, config, new Separator(), quit } };
+        var menu = new ContextMenu { ItemsSource = new Control[] { hide, layout, skin, forget, config, new Separator(), quit } };
+        menu.Opening += (_, _) => skin.ItemsSource = SkinItems();
+        return menu;
     }
 }
