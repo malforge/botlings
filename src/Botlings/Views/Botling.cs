@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Botlings.Model;
 
 namespace Botlings.Views;
@@ -66,15 +67,15 @@ public sealed class Botling : Control
     /// <summary>Set by the window when nothing else moves: a dozing botling then holds still with a single Z.</summary>
     public bool LowPower { get; set; }
 
-    SkinArt? _skin;
+    OutfitArt? _outfit;
 
-    /// <summary>The pictures to draw this botling with, or null for the built-in botling drawn in code.</summary>
-    public SkinArt? Skin
+    /// <summary>Accessories drawn over the botling, or null for none.</summary>
+    public OutfitArt? Outfit
     {
-        get => _skin;
+        get => _outfit;
         set
         {
-            _skin = value;
+            _outfit = value;
             InvalidateVisual();
         }
     }
@@ -105,10 +106,9 @@ public sealed class Botling : Control
 
         using (ctx.PushTransform(Matrix.CreateTranslation(0, hover)))
         {
-            if (Skin is { } skin)
-                DrawSkinned(ctx, skin, state, emote, t);
-            else
-                DrawBuiltIn(ctx, state, emote, t);
+            DrawBuiltIn(ctx, state, emote, t);
+            if (Outfit is { } outfit)
+                DrawOutfit(ctx, outfit, state);
         }
 
         if (Bare)
@@ -214,53 +214,21 @@ public sealed class Botling : Control
         }
     }
 
-    /// <summary>The area of the botling a skin's pictures fill: everything above the name.</summary>
-    static readonly Rect SkinCanvas = new(0, 0, W, 84);
+    /// <summary>The area of the botling an outfit covers: everything above the name.</summary>
+    static readonly Rect OutfitCanvas = new(0, 0, W, 84);
+
+    static readonly RenderOptions Smooth = new() { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality };
 
     /// <summary>
-    /// Draws a skin: shell, the agent's colour through the tint mask, the helmet number, the face for the emote or
-    /// state, and the overlay. The face is a still picture, so the state's motion comes from its opacity: a pulse
-    /// while thinking, a flash while it needs the user, a slow breath while waiting or asleep.
+    /// The outfit over the botling, in the agent's colour. Drawn with high-quality scaling, since the picture is larger
+    /// than the botling and moves by fractions of a pixel as it hovers; cheaper scaling shimmers.
     /// </summary>
-    void DrawSkinned(DrawingContext ctx, SkinArt skin, AgentState state, string? emote, double t)
+    void DrawOutfit(DrawingContext ctx, OutfitArt outfit, AgentState state)
     {
-        var dim = emote is null ? state switch
-        {
-            AgentState.Offline => 0.55,
-            AgentState.Idle => 0.8,
-            _ => 1.0,
-        } : 1.0;
-        using var _ = ctx.PushOpacity(dim);
-
-        if (skin.Shell is { } shell)
-            ctx.DrawImage(shell, SkinCanvas);
-        if (skin.Tint is { } tint && state != AgentState.Offline)
-        {
-            using (ctx.PushOpacityMask(new ImageBrush(tint) { Stretch = Stretch.Fill }, SkinCanvas))
-                ctx.DrawRectangle(new SolidColorBrush(_accent, skin.Files.TintOpacity), null, SkinCanvas);
-        }
-        DrawNumber(ctx, state);
-
-        var face = emote is not null
-            ? skin.Emote(emote) ?? skin.Face(state) ?? skin.DefaultFace
-            : skin.Face(state) ?? (PoweredDown(state) ? null : skin.DefaultFace);
-        if (face is not null)
-        {
-            var glow = emote is not null ? 1 : _agent.Silent ? 0.35 : state switch
-            {
-                AgentState.Thinking => 0.8 + 0.2 * Math.Sin(t * 3),
-                AgentState.NeedsYou => 0.55 + 0.45 * Math.Abs(Math.Sin(t * 3.2)),
-                AgentState.WaitingAgent or AgentState.WaitingPr or AgentState.WaitingTask => 0.75 + 0.25 * Math.Sin(t * 1.2),
-                AgentState.Sleeping => 0.6 + 0.2 * Math.Sin(t * 0.35),
-                _ => 1,
-            };
-            using (ctx.PushOpacity(glow))
-                ctx.DrawImage(face, SkinCanvas);
-        }
-        if (skin.Overlay is { } overlay)
-            ctx.DrawImage(overlay, SkinCanvas);
-        if (state == AgentState.Sleeping && emote is null)
-            DrawSleepZs(ctx, t, LowPower);
+        if (outfit.Dressed(state == AgentState.Offline ? null : _accent) is not { } picture)
+            return;
+        using (ctx.PushRenderOptions(Smooth))
+            ctx.DrawImage(picture, OutfitCanvas);
     }
 
     static readonly Color ZColor = Color.Parse("#DCD8FF");

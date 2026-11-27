@@ -7,9 +7,9 @@ static class AppMenu
     public const string Show = "Show Botlings";
     public const string Vertical = "Vertical layout";
     public const string Horizontal = "Horizontal layout";
-    public const string Skin = "Skin";
-    public const string Classic = "Classic botlings";
-    public const string OpenSkins = "Open skins folder";
+    public const string Outfit = "Outfit";
+    public const string NoOutfit = "No outfit";
+    public const string OpenOutfits = "Open outfits folder";
     public const string Forget = "Forget offline botlings";
     public const string OpenConfig = "Open config";
     public const string Quit = "Quit";

@@ -1,18 +1,18 @@
 namespace Botlings.Model;
 
 /// <summary>
-/// Reports when anything under the skin roots changes, once the burst of file events has settled, so a skin being
+/// Reports when anything under the outfit roots changes, once the burst of file events has settled, so an outfit being
 /// copied in or saved from an image editor takes effect without a restart. A root that does not exist yet is watched
 /// from its nearest existing parent, so creating it counts too.
 /// </summary>
-public sealed class SkinWatcher : IDisposable
+public sealed class OutfitWatcher : IDisposable
 {
     readonly List<FileSystemWatcher> _watchers = [];
     readonly string[] _roots;
     readonly Timer _settle;
     readonly TimeSpan _delay;
 
-    public SkinWatcher(IEnumerable<string> roots, TimeSpan settle, Action changed)
+    public OutfitWatcher(IEnumerable<string> roots, TimeSpan settle, Action changed)
     {
         _roots = [.. roots.Select(r => Path.TrimEndingDirectorySeparator(Path.GetFullPath(r)))];
         _delay = settle;

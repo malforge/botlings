@@ -41,28 +41,28 @@ public partial class App : Application
             var layout = new NativeMenuItem(AppMenu.SwitchTo(window.Layout));
             layout.Click += (_, _) => window.ToggleLayout();
             window.LayoutChanged += () => layout.Header = AppMenu.SwitchTo(window.Layout);
-            var skins = new NativeMenu();
-            void FillSkins()
+            var outfits = new NativeMenu();
+            void FillOutfits()
             {
-                skins.Items.Clear();
+                outfits.Items.Clear();
                 NativeMenuItem Choice(string header, string? id)
                 {
-                    var item = new NativeMenuItem(header) { ToggleType = MenuItemToggleType.Radio, IsChecked = string.Equals(window.SkinId, id, StringComparison.OrdinalIgnoreCase) };
-                    item.Click += (_, _) => window.SetSkin(id);
+                    var item = new NativeMenuItem(header) { ToggleType = MenuItemToggleType.Radio, IsChecked = string.Equals(window.OutfitId, id, StringComparison.OrdinalIgnoreCase) };
+                    item.Click += (_, _) => window.SetOutfit(id);
                     return item;
                 }
-                skins.Items.Add(Choice(AppMenu.Classic, null));
-                foreach (var s in MainWindow.Skins())
-                    skins.Items.Add(Choice(s.Name, s.Id));
-                skins.Items.Add(new NativeMenuItemSeparator());
-                var open = new NativeMenuItem(AppMenu.OpenSkins);
-                open.Click += (_, _) => MainWindow.OpenSkinsFolder();
-                skins.Items.Add(open);
+                outfits.Items.Add(Choice(AppMenu.NoOutfit, null));
+                foreach (var s in MainWindow.Outfits())
+                    outfits.Items.Add(Choice(s.Name, s.Id));
+                outfits.Items.Add(new NativeMenuItemSeparator());
+                var open = new NativeMenuItem(AppMenu.OpenOutfits);
+                open.Click += (_, _) => MainWindow.OpenOutfitsFolder();
+                outfits.Items.Add(open);
             }
-            FillSkins();
-            skins.Opening += (_, _) => FillSkins();
-            window.SkinChanged += FillSkins;
-            var skin = new NativeMenuItem(AppMenu.Skin) { Menu = skins };
+            FillOutfits();
+            outfits.Opening += (_, _) => FillOutfits();
+            window.OutfitChanged += FillOutfits;
+            var outfit = new NativeMenuItem(AppMenu.Outfit) { Menu = outfits };
             var forget = new NativeMenuItem(AppMenu.Forget);
             forget.Click += (_, _) => window.ForgetOffline();
             var config = new NativeMenuItem(AppMenu.OpenConfig);
@@ -74,7 +74,7 @@ public partial class App : Application
             {
                 Icon = TrayIconImage.Create(),
                 ToolTipText = BotlingsConfig.Profile is { } profile ? $"Botlings ({profile})" : "Botlings",
-                Menu = new NativeMenu { Items = { toggle, layout, skin, forget, config, new NativeMenuItemSeparator(), quit } },
+                Menu = new NativeMenu { Items = { toggle, layout, outfit, forget, config, new NativeMenuItemSeparator(), quit } },
             };
             tray.Clicked += (_, _) => { window.SetHidden(window.IsVisible); Sync(); };
             window.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) Sync(); };

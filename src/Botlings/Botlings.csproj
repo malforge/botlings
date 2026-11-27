@@ -12,7 +12,7 @@
   <ItemGroup>
     <AvaloniaResource Include="Assets\Fonts\*.ttf" />
     <None Include="Assets\Fonts\LuckiestGuy-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Skins\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Outfits\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -29,14 +29,14 @@ public sealed class BotlingsConfig
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<BotlingLayout>))]
     public BotlingLayout Layout { get; set; }
 
-    /// <summary>The folder name of the skin this machine draws every botling with, or null for the built-in botlings.</summary>
-    public string? Skin { get; set; }
+    /// <summary>The folder name of the outfit this machine dresses every botling in, or null for none.</summary>
+    public string? Outfit { get; set; }
 
-    /// <summary>Skins that ship with the app, next to it.</summary>
-    public static string BundledSkins => Path.Combine(AppContext.BaseDirectory, "Skins");
+    /// <summary>Outfits that ship with the app, next to it.</summary>
+    public static string BundledOutfits => Path.Combine(AppContext.BaseDirectory, "Outfits");
 
-    /// <summary>Skins added by the user; one here replaces a bundled skin of the same folder name.</summary>
-    public static string UserSkins => Path.Combine(Folder, "Skins");
+    /// <summary>Outfits added by the user; one here replaces a bundled outfit of the same folder name.</summary>
+    public static string UserOutfits => Path.Combine(Folder, "Outfits");
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 

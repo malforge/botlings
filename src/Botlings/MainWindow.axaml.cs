@@ -38,9 +38,9 @@ public partial class MainWindow : Window
         if (BotlingsConfig.Profile is { } profile)
             Title = $"Botlings ({profile})";
 
-        _skin = SkinFor(config.Skin);
-        _skinWatcher = new SkinWatcher([BotlingsConfig.BundledSkins, BotlingsConfig.UserSkins], TimeSpan.FromMilliseconds(400),
-            () => Dispatcher.UIThread.Post(ReloadSkin));
+        _outfit = OutfitFor(config.Outfit);
+        _outfitWatcher = new OutfitWatcher([BotlingsConfig.BundledOutfits, BotlingsConfig.UserOutfits], TimeSpan.FromMilliseconds(400),
+            () => Dispatcher.UIThread.Post(ReloadOutfit));
         foreach (var agent in registry.All())
             Show(agent);
         ApplyScale(BotlingScale.Snap(config.Scale));
@@ -78,7 +78,7 @@ public partial class MainWindow : Window
             _savePosition.Start();
         };
         Closing += (_, _) => _config.Save();
-        Closed += (_, _) => _skinWatcher.Dispose();
+        Closed += (_, _) => _outfitWatcher.Dispose();
     }
 
     void PlaceHome()
@@ -158,7 +158,7 @@ public partial class MainWindow : Window
     {
         if (!_botlings.TryGetValue(agent.Key, out var botling))
         {
-            botling = new Botling(agent) { Skin = _skin };
+            botling = new Botling(agent) { Outfit = _outfit };
             _botlings[agent.Key] = botling;
             Place(botling);
             FitAroundCentre();
@@ -220,61 +220,61 @@ public partial class MainWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
     }
 
-    SkinArt? _skin;
-    readonly SkinWatcher _skinWatcher;
+    OutfitArt? _outfit;
+    readonly OutfitWatcher _outfitWatcher;
 
-    /// <summary>Raised when the skin changes, so the tray menu can move its check mark.</summary>
-    public event Action? SkinChanged;
+    /// <summary>Raised when the outfit changes, so the tray menu can move its check mark.</summary>
+    public event Action? OutfitChanged;
 
-    public string? SkinId => _skin?.Files.Id;
+    public string? OutfitId => _outfit?.Files.Id;
 
-    /// <summary>The skins on this machine, read afresh so a folder dropped in shows up the next time a menu opens.</summary>
-    public static IReadOnlyList<SkinFiles> Skins() => SkinFolder.Discover(BotlingsConfig.BundledSkins, BotlingsConfig.UserSkins);
+    /// <summary>The outfits on this machine, read afresh so a folder dropped in shows up the next time a menu opens.</summary>
+    public static IReadOnlyList<OutfitFiles> Outfits() => OutfitFolder.Discover(BotlingsConfig.BundledOutfits, BotlingsConfig.UserOutfits);
 
-    static SkinArt? SkinFor(string? id) =>
-        id is null ? null : Skins().FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } files ? new SkinArt(files) : null;
+    static OutfitArt? OutfitFor(string? id) =>
+        id is null ? null : Outfits().FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } files ? new OutfitArt(files) : null;
 
-    /// <summary>Draws every botling with the skin of that folder name, or the built-in botlings for null.</summary>
-    public void SetSkin(string? id)
+    /// <summary>Dresses every botling in the outfit of that folder name, or in none for null.</summary>
+    public void SetOutfit(string? id)
     {
-        _skin = SkinFor(id);
-        _config.Skin = _skin?.Files.Id;
+        _outfit = OutfitFor(id);
+        _config.Outfit = _outfit?.Files.Id;
         _config.Save();
         foreach (var botling in _botlings.Values)
-            botling.Skin = _skin;
-        SkinChanged?.Invoke();
+            botling.Outfit = _outfit;
+        OutfitChanged?.Invoke();
     }
 
     /// <summary>
-    /// Reads the chosen skin afresh after its files change. A skin whose folder is gone shows the built-in botlings, and
+    /// Reads the chosen outfit afresh after its files change. An outfit whose folder is gone leaves the botlings undressed, and
     /// stays chosen, so it comes back with its folder.
     /// </summary>
-    void ReloadSkin()
+    void ReloadOutfit()
     {
-        _skin = SkinFor(_config.Skin);
+        _outfit = OutfitFor(_config.Outfit);
         foreach (var botling in _botlings.Values)
-            botling.Skin = _skin;
-        SkinChanged?.Invoke();
+            botling.Outfit = _outfit;
+        OutfitChanged?.Invoke();
     }
 
-    public static void OpenSkinsFolder()
+    public static void OpenOutfitsFolder()
     {
-        Directory.CreateDirectory(BotlingsConfig.UserSkins);
-        Process.Start(new ProcessStartInfo(BotlingsConfig.UserSkins) { UseShellExecute = true });
+        Directory.CreateDirectory(BotlingsConfig.UserOutfits);
+        Process.Start(new ProcessStartInfo(BotlingsConfig.UserOutfits) { UseShellExecute = true });
     }
 
-    /// <summary>The skin choices as menu items: the built-in botlings, each skin found, and the folder to add more to.</summary>
-    Control[] SkinItems()
+    /// <summary>The outfit choices as menu items: none, each outfit found, and the folder to add more to.</summary>
+    Control[] OutfitItems()
     {
         MenuItem Choice(string header, string? id)
         {
-            var item = new MenuItem { Header = header, ToggleType = MenuItemToggleType.Radio, IsChecked = string.Equals(SkinId, id, StringComparison.OrdinalIgnoreCase) };
-            item.Click += (_, _) => SetSkin(id);
+            var item = new MenuItem { Header = header, ToggleType = MenuItemToggleType.Radio, IsChecked = string.Equals(OutfitId, id, StringComparison.OrdinalIgnoreCase) };
+            item.Click += (_, _) => SetOutfit(id);
             return item;
         }
-        var open = new MenuItem { Header = AppMenu.OpenSkins };
-        open.Click += (_, _) => OpenSkinsFolder();
-        return [Choice(AppMenu.Classic, null), .. Skins().Select(s => Choice(s.Name, s.Id)), new Separator(), open];
+        var open = new MenuItem { Header = AppMenu.OpenOutfits };
+        open.Click += (_, _) => OpenOutfitsFolder();
+        return [Choice(AppMenu.NoOutfit, null), .. Outfits().Select(s => Choice(s.Name, s.Id)), new Separator(), open];
     }
 
     /// <summary>Raised when the layout changes, so the tray menu can relabel its switch.</summary>
@@ -444,15 +444,15 @@ public partial class MainWindow : Window
         var layout = new MenuItem { Header = AppMenu.SwitchTo(_config.Layout) };
         layout.Click += (_, _) => ToggleLayout();
         LayoutChanged += () => layout.Header = AppMenu.SwitchTo(_config.Layout);
-        var skin = new MenuItem { Header = AppMenu.Skin, ItemsSource = SkinItems() };
+        var outfit = new MenuItem { Header = AppMenu.Outfit, ItemsSource = OutfitItems() };
         var forget = new MenuItem { Header = AppMenu.Forget };
         forget.Click += (_, _) => ForgetOffline();
         var config = new MenuItem { Header = AppMenu.OpenConfig };
         config.Click += (_, _) => OpenConfig();
         var quit = new MenuItem { Header = AppMenu.Quit };
         quit.Click += (_, _) => App.Quit();
-        var menu = new ContextMenu { ItemsSource = new Control[] { hide, layout, skin, forget, config, new Separator(), quit } };
-        menu.Opening += (_, _) => skin.ItemsSource = SkinItems();
+        var menu = new ContextMenu { ItemsSource = new Control[] { hide, layout, outfit, forget, config, new Separator(), quit } };
+        menu.Opening += (_, _) => outfit.ItemsSource = OutfitItems();
         return menu;
     }
 }
