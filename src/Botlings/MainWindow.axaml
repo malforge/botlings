@@ -1,0 +1,19 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Botlings.Views"
+        x:Class="Botlings.MainWindow"
+        Title="Botlings"
+        WindowDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        CanResize="False"
+        SizeToContent="WidthAndHeight">
+    <StackPanel x:Name="Root" Orientation="Vertical" Spacing="2" Margin="6">
+        <views:RemoteControl x:Name="Remote" HorizontalAlignment="Center" />
+        <LayoutTransformControl x:Name="Zoom" HorizontalAlignment="Center">
+            <StackPanel x:Name="Lineup" Orientation="Horizontal" Spacing="4" />
+        </LayoutTransformControl>
+    </StackPanel>
+</Window>

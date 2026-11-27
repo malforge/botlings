@@ -1,0 +1,29 @@
+namespace Botlings.Model;
+
+/// <summary>
+/// One agent's state at a point in time. <see cref="Declared"/> marks a state set through MCP, which a Stop hook leaves alone.
+/// <see cref="Emote"/> overrides the face until <see cref="EmoteUntil"/>. <see cref="SessionUrl"/> is where a click on the botling goes.
+/// <see cref="Asleep"/> marks an agent that put itself to sleep and has not declared itself awake since.
+/// <see cref="Silent"/> flags a thinking agent that has shown no sign of life for a while, so it may be dead.
+/// </summary>
+public sealed record AgentSnapshot(
+    string Key,
+    string Name,
+    string Host,
+    AgentState State,
+    string? Detail,
+    DateTimeOffset Since,
+    bool Declared,
+    bool Remote,
+    int? Hue = null,
+    int? Number = null,
+    string? Emote = null,
+    DateTimeOffset? EmoteUntil = null,
+    string? SessionUrl = null,
+    string? TranscriptPath = null,
+    DateTimeOffset? LastHook = null,
+    bool Silent = false,
+    bool Asleep = false)
+{
+    public bool Emoting => Emote is not null && EmoteUntil > DateTimeOffset.Now;
+}

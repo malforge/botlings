@@ -1,0 +1,65 @@
+using Botlings.Model;
+using Xunit;
+
+namespace Botlings.Tests;
+
+public class AgentRegistryTests
+{
+    static AgentRegistry Registry() => new(new BotlingsConfig
+    {
+        Agents = [new("Webshop", "Ida", 115, 1), new("Webshop2", "Lena", 268, 2)],
+    });
+
+    [Theory]
+    [InlineData(@"C:\Code\Webshop", "Ida")]
+    [InlineData(@"C:\Code\Webshop\src\App", "Ida")]
+    [InlineData("/Users/x/Code/Webshop2", "Lena")]
+    [InlineData(@"C:\Code\Other", "Other")]
+    [InlineData(@"C:\Code\Webshop2\Source\Webshop", "Lena")]
+    [InlineData("/Users/x/Projects/Webshop2/Source/Webshop/Features", "Lena")]
+    [InlineData(@"C:\Code\Webshop\Source\Webshop2", "Ida")]
+    public void Name_comes_from_a_whole_folder_segment(string cwd, string name)
+    {
+        Assert.Equal(name, Registry().NameFor(cwd));
+    }
+
+    [Fact]
+    public void Peers_cannot_overwrite_this_machines_agents()
+    {
+        var registry = Registry();
+        var local = registry.All().Single(a => a.Name == "Ida");
+
+        registry.ApplyRemote(local with { State = AgentState.NeedsYou });
+
+        Assert.Equal(AgentState.Offline, registry.All().Single(a => a.Key == local.Key).State);
+    }
+
+    [Fact]
+    public void Remote_agents_are_stored_as_remote()
+    {
+        var registry = Registry();
+        registry.ApplyRemote(new AgentSnapshot("MAC/Hazel", "Hazel", "MAC", AgentState.Thinking, null, DateTimeOffset.Now, false, false));
+
+        Assert.True(registry.All().Single(a => a.Name == "Hazel").Remote);
+    }
+
+    [Fact]
+    public void Unconfigured_agents_get_a_hue_clear_of_every_known_agent()
+    {
+        var registry = Registry();
+        var other = registry.Update(@"C:\Code\Side\Botlings", a => a with { State = AgentState.Thinking });
+
+        int Distance(int a, int b) => Math.Min(Math.Abs(a - b), 360 - Math.Abs(a - b));
+        Assert.All(BotlingsConfig.DefaultHues, hue => Assert.True(Distance(other.Hue!.Value, hue) >= 30, $"{other.Hue} vs {hue}"));
+    }
+
+    [Fact]
+    public void New_agents_carry_their_configured_hue_and_number()
+    {
+        var registry = Registry();
+        var lena = registry.Update(@"C:\Code\Webshop2", a => a with { State = AgentState.Thinking });
+
+        Assert.Equal(268, lena.Hue);
+        Assert.Equal(2, lena.Number);
+    }
+}
