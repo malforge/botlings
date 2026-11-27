@@ -10,6 +10,13 @@ class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (args.Contains("--splash"))
+        {
+            App.SplashOnly = true;
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            return;
+        }
+
         BotlingsConfig.Profile = ProfileArgument(args) ?? Environment.GetEnvironmentVariable("BOTLINGS_PROFILE");
         App.Config = BotlingsConfig.Load();
         App.Registry = new AgentRegistry(App.Config, AgentRegistry.DefaultStatePath);

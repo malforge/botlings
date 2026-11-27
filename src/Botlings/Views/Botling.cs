@@ -66,6 +66,9 @@ public sealed class Botling : Control
     /// <summary>Set by the window when nothing else moves: a dozing botling then holds still with a single Z.</summary>
     public bool LowPower { get; set; }
 
+    /// <summary>Draws the botling alone, without its name, detail or shadow, for a scene that places it itself.</summary>
+    public bool Bare { get; init; }
+
     /// <summary>Animation clock in seconds, advanced by the window.</summary>
     public double Phase { get; set; }
 
@@ -84,7 +87,8 @@ public sealed class Botling : Control
             _ => Math.Sin(t * 1.7) * 2.5,
         };
 
-        DrawShadow(ctx, hover);
+        if (!Bare)
+            DrawShadow(ctx, hover);
 
         using (ctx.PushTransform(Matrix.CreateTranslation(0, hover)))
         {
@@ -110,6 +114,8 @@ public sealed class Botling : Control
             }
         }
 
+        if (Bare)
+            return;
         DrawLabel(ctx, _agent.Name, 86, 12, Brushes.White);
         var detail = _agent.Silent && emote is null ? "silent?" : _agent.Detail ?? Badge(state);
         if (detail is not null)

@@ -12,6 +12,9 @@ public partial class App : Application
     public static BotlingsConfig Config { get; set; } = null!;
     public static AgentRegistry Registry { get; set; } = null!;
 
+    /// <summary>Shows only the splash and quits after it, to preview it without starting the app.</summary>
+    public static bool SplashOnly { get; set; }
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -19,7 +22,13 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { } previewing && SplashOnly)
+        {
+            var preview = new SplashWindow();
+            preview.Closed += (_, _) => previewing.Shutdown();
+            previewing.MainWindow = preview;
+        }
+        else if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // The window is not the lifetime's MainWindow, so the app can start hidden and stay alive while hidden.
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -49,6 +58,7 @@ public partial class App : Application
             window.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) Sync(); };
             TrayIcon.SetIcons(this, [tray]);
 
+            new SplashWindow().Show();
             if (!Config.Hidden)
                 window.Show();
             Sync();

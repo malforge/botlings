@@ -23,6 +23,18 @@ static class Emotes
                 Grin(ctx, mouth, 7, c);
                 break;
             }
+            case "ecstatic":
+            {
+                // The splash's face: squeezed-shut eyes, a wide open grin with a tongue, and blushing cheeks.
+                var c = Color.Parse("#FFD84D");
+                Botling.Arc(ctx, left + new Vector(0, 0.5), 6.5, 5, c, 1);
+                Botling.Arc(ctx, right + new Vector(0, 0.5), 6.5, 5, c, 1);
+                Laugh(ctx, mouth + new Vector(0, -1), 9, c);
+                var blush = new SolidColorBrush(Color.Parse("#FF6F91"), 0.55);
+                ctx.DrawEllipse(blush, null, left + new Vector(-6, 9), 4, 2.4);
+                ctx.DrawEllipse(blush, null, right + new Vector(6, 9), 4, 2.4);
+                break;
+            }
             case "sad":
             {
                 var c = Color.Parse("#6FA8FF");
@@ -102,6 +114,23 @@ static class Emotes
             g.EndFigure(true);
         }
         ctx.DrawGeometry(Lid, null, geo);
+    }
+
+    /// <summary>A wide open laughing mouth with a tongue.</summary>
+    static void Laugh(DrawingContext ctx, Point c, double half, Color color)
+    {
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            g.BeginFigure(new Point(c.X - half, c.Y - 2.5), true);
+            g.LineTo(new Point(c.X + half, c.Y - 2.5));
+            g.CubicBezierTo(new Point(c.X + half, c.Y + 8), new Point(c.X - half, c.Y + 8), new Point(c.X - half, c.Y - 2.5));
+            g.EndFigure(true);
+        }
+        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.25), 4.5, lineJoin: PenLineJoin.Round), geo);
+        ctx.DrawGeometry(new SolidColorBrush(color, 0.95), null, geo);
+        using (ctx.PushGeometryClip(geo))
+            ctx.DrawEllipse(new SolidColorBrush(Color.Parse("#FF6F91")), null, new Point(c.X, c.Y + 7), half * 0.55, 3.6);
     }
 
     static void Grin(DrawingContext ctx, Point c, double half, Color color)
