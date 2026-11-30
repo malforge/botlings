@@ -122,6 +122,13 @@ public sealed class SessionIdentityTests : IDisposable
     }
 
     [Fact]
+    public void A_relative_directory_is_never_looked_up_on_disk()
+    {
+        // The tests run from inside this repository, so a lookup relative to the process would find it.
+        Assert.Equal("Api", Registry().NameFor(Path.Combine("src", "Api")));
+    }
+
+    [Fact]
     public void Outside_any_repository_the_folder_names_the_session()
     {
         Assert.Equal("scratch", Registry().NameFor(Path.Combine(_root, "notes", "scratch")));

@@ -228,9 +228,14 @@ public sealed class AgentRegistry
         return f.Length > 0 && p.Length >= f.Length && f.Select((s, i) => s.Equals(p[i], StringComparison.OrdinalIgnoreCase)).All(same => same);
     }
 
-    /// <summary>The folder name of the repository holding the directory: the nearest one with a .git folder or file.</summary>
+    /// <summary>
+    /// The folder name of the repository holding the directory: the nearest one with a .git folder or file. Only a fully
+    /// qualified path is looked up, since a relative one would resolve against this app's own folder.
+    /// </summary>
     string? RepositoryName(string workingDirectory)
     {
+        if (!Path.IsPathFullyQualified(workingDirectory))
+            return null;
         lock (_repositories)
         {
             if (_repositories.TryGetValue(workingDirectory, out var known))
