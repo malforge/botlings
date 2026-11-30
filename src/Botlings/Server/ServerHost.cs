@@ -78,6 +78,13 @@ public static class ServerHost
         {
             var sync = new PeerSync(config, registry);
             app.Lifetime.ApplicationStopping.Register(sync.Dispose);
+
+            if (NtfyRelay.Enabled(config))
+            {
+                var relay = new NtfyRelay(config, registry);
+                app.Lifetime.ApplicationStopping.Register(relay.Dispose);
+                app.MapGet("/relay", () => relay.Status);
+            }
             var expected = Encoding.UTF8.GetBytes(config.Token);
 
             app.MapPost("/peer", async (HttpRequest request) =>

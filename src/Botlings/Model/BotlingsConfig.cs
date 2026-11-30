@@ -14,6 +14,12 @@ public sealed class BotlingsConfig
     /// <summary>Base URLs of other Botlings instances, e.g. http://my-mac.local:7777.</summary>
     public List<string> Peers { get; set; } = [];
 
+    /// <summary>
+    /// A relay for peers that cannot reach each other directly, or null for none: an ntfy server, public, paid or
+    /// self-hosted, that carries digests encrypted with <see cref="Token"/>.
+    /// </summary>
+    public RelaySettings? Relay { get; set; }
+
     public List<AgentMapping> Agents { get; set; } = [];
 
     public double? WindowX { get; set; }
