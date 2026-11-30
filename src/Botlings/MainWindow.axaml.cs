@@ -416,8 +416,7 @@ public partial class MainWindow : Window
             _press = null;
             return;
         }
-        var delta = e.GetPosition(this) - start;
-        if (Math.Abs(delta.X) + Math.Abs(delta.Y) < 4)
+        if (!DragThreshold.Exceeded((e.GetPosition(this) - start) * RenderScaling, DragThreshold.Limit()))
             return;
         _pressedAt = null;
         _press = null;
