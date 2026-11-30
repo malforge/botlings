@@ -67,6 +67,8 @@ public static class ServerHost
                     return Results.BadRequest();
 
                 var transcript = Str(root, "transcript_path");
+                if (hookEvent == "PreToolUse" && Str(root, "tool_name") is { } tool && HookMapper.IsOwnTool(tool) && transcript is not null)
+                    registry.NoteOwnTool(cwd, transcript);
                 registry.Update(cwd, transcript, current =>
                 {
                     var next = HookMapper.Apply(

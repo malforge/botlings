@@ -17,6 +17,15 @@ public sealed class AgentRegistry
     public static readonly TimeSpan SilenceLimit = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan BackToSleep = TimeSpan.FromMinutes(2);
 
+    /// <summary>How long the botling of an unmapped session stays, offline, after the session ends.</summary>
+    public static readonly TimeSpan EndedLinger = TimeSpan.FromMinutes(10);
+
+    /// <summary>How long a session's announcement of a call to these tools waits for the call to arrive.</summary>
+    static readonly TimeSpan AnnouncementLife = TimeSpan.FromSeconds(15);
+
+    readonly List<(string Cwd, string Transcript, DateTimeOffset At)> _announced = [];
+    readonly Dictionary<string, string?> _repositories = new(StringComparer.OrdinalIgnoreCase);
+
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     public static string DefaultStatePath => Path.Combine(BotlingsConfig.Folder, "state.json");
@@ -38,7 +47,14 @@ public sealed class AgentRegistry
         _save = new Timer(_ => Save());
         Changed += _ => _save.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
         Removed += _ => _save.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
-        _silence = new Timer(_ => { var now = DateTimeOffset.Now; CheckSilence(now); CheckSleep(now); DiscoverSessionUrls(); }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+        _silence = new Timer(_ =>
+        {
+            var now = DateTimeOffset.Now;
+            CheckSilence(now);
+            CheckSleep(now);
+            ClearEnded(now);
+            DiscoverSessionUrls();
+        }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
     /// <summary>
@@ -183,17 +199,148 @@ public sealed class AgentRegistry
     }
 
     /// <summary>
-    /// The agent for a working directory: the mapping of its outermost folder that has one. A checkout can hold a
-    /// folder named like another checkout (Webshop2/Source/Webshop), and the checkout is the one that names the agent.
+    /// The name for sessions in a working directory. A mapping by full path names everything under it, the longest path
+    /// winning; then a mapping by folder name, for the outermost folder that has one, since a checkout can hold a folder
+    /// named like another checkout (Webshop2/Source/Webshop) and the checkout is the one that names the agent; then the
+    /// repository the directory is in; then the directory itself. Two sessions with one name are numbered apart.
     /// </summary>
     public string NameFor(string workingDirectory)
     {
-        var segments = workingDirectory.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        var segments = Segments(workingDirectory);
         var mappings = _config.Mappings;
+        if (mappings.Where(m => IsPath(m.Folder) && Within(workingDirectory, m.Folder)).MaxBy(m => Segments(m.Folder).Length) is { } byPath)
+            return byPath.Name;
         foreach (var segment in segments)
-            if (mappings.FirstOrDefault(m => m.Folder.Equals(segment, StringComparison.OrdinalIgnoreCase)) is { } mapping)
+            if (mappings.FirstOrDefault(m => !IsPath(m.Folder) && m.Folder.Equals(segment, StringComparison.OrdinalIgnoreCase)) is { } mapping)
                 return mapping.Name;
-        return segments.LastOrDefault() ?? "?";
+        return RepositoryName(workingDirectory) ?? segments.LastOrDefault() ?? "?";
+    }
+
+    static string[] Segments(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+
+    static bool IsPath(string folder) => folder.Contains('/') || folder.Contains('\\');
+
+    /// <summary>Whether <paramref name="path"/> is <paramref name="folder"/> or inside it, by whole folders and ignoring case.</summary>
+    static bool Within(string path, string folder)
+    {
+        var p = Segments(path);
+        var f = Segments(folder);
+        return f.Length > 0 && p.Length >= f.Length && f.Select((s, i) => s.Equals(p[i], StringComparison.OrdinalIgnoreCase)).All(same => same);
+    }
+
+    /// <summary>The folder name of the repository holding the directory: the nearest one with a .git folder or file.</summary>
+    string? RepositoryName(string workingDirectory)
+    {
+        lock (_repositories)
+        {
+            if (_repositories.TryGetValue(workingDirectory, out var known))
+                return known;
+        }
+        string? name = null;
+        try
+        {
+            for (var dir = new DirectoryInfo(workingDirectory); dir is not null && name is null; dir = dir.Parent)
+            {
+                var marker = Path.Combine(dir.FullName, ".git");
+                if (Directory.Exists(marker) || File.Exists(marker))
+                    name = dir.Name;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+        }
+        lock (_repositories)
+            _repositories[workingDirectory] = name;
+        return name;
+    }
+
+    /// <summary>Whether <paramref name="name"/> is <paramref name="baseName"/> or one of its numbered seats.</summary>
+    static bool InFamily(string name, string baseName) =>
+        name.Equals(baseName, StringComparison.OrdinalIgnoreCase)
+        || (name.Length > baseName.Length + 1
+            && name.StartsWith(baseName + " ", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(name.AsSpan(baseName.Length + 1), out var n) && n >= 2);
+
+    static string Seat(string baseName, int n) => n == 1 ? baseName : $"{baseName} {n}";
+
+    /// <summary>
+    /// Whether a new session may take over this botling: its session has ended, gone silent, or shown no sign of life
+    /// for <see cref="SilenceLimit"/>. A session waiting on the user keeps its botling however long it waits.
+    /// </summary>
+    static bool Vacant(AgentSnapshot agent, DateTimeOffset now) =>
+        agent.TranscriptPath is null
+        || agent.State == AgentState.Offline
+        || agent.Silent
+        || (agent.State != AgentState.NeedsYou && (agent.LastHook is null || now - LastSignOfLife(agent) > SilenceLimit));
+
+    /// <summary>The botling for a session: the one already holding its transcript, else the first vacant seat of its name.</summary>
+    string SessionSeat(string baseName, string transcript, DateTimeOffset now)
+    {
+        var holders = _agents.Values.Where(a => !a.Remote && a.TranscriptPath == transcript).ToList();
+        if (holders.Count > 0)
+            return (holders.FirstOrDefault(a => InFamily(a.Name, baseName)) ?? holders[0]).Name;
+        for (var n = 1; ; n++)
+        {
+            var name = Seat(baseName, n);
+            if (!_agents.TryGetValue(KeyFor(Host, name), out var held) || Vacant(held, now))
+                return name;
+        }
+    }
+
+    /// <summary>The most recently active botling of a name, for a change that does not say which session it is from.</summary>
+    string LatestSeat(string baseName) =>
+        _agents.Values
+            .Where(a => !a.Remote && InFamily(a.Name, baseName))
+            .OrderByDescending(a => a.LastHook ?? DateTimeOffset.MinValue)
+            .ThenBy(a => a.Name.Length)
+            .FirstOrDefault()?.Name ?? baseName;
+
+    /// <summary>
+    /// Records that the session with <paramref name="transcript"/> is about to call one of these tools. The tools are
+    /// told only a working directory, which several sessions can share; the call that follows goes to this session.
+    /// </summary>
+    public void NoteOwnTool(string workingDirectory, string transcript)
+    {
+        lock (_gate)
+        {
+            var now = DateTimeOffset.Now;
+            _announced.RemoveAll(a => now - a.At > AnnouncementLife);
+            _announced.Add((workingDirectory, transcript, now));
+        }
+    }
+
+    /// <summary>The session that announced a tool call from this directory, or the only recent announcement at all.</summary>
+    (string Cwd, string Transcript)? TakeAnnouncement(string workingDirectory)
+    {
+        lock (_gate)
+        {
+            var now = DateTimeOffset.Now;
+            _announced.RemoveAll(a => now - a.At > AnnouncementLife);
+            var related = _announced.FindLastIndex(a => Within(a.Cwd, workingDirectory) || Within(workingDirectory, a.Cwd));
+            var index = related >= 0 ? related : _announced.Count == 1 ? 0 : -1;
+            if (index < 0)
+                return null;
+            var (cwd, transcript, _) = _announced[index];
+            _announced.RemoveAt(index);
+            return (cwd, transcript);
+        }
+    }
+
+    /// <summary>Removes the botlings of unmapped sessions that ended more than <see cref="EndedLinger"/> ago.</summary>
+    public void ClearEnded(DateTimeOffset now)
+    {
+        var mapped = _config.Mappings.Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<string> gone;
+        lock (_gate)
+        {
+            gone = [.. _agents.Values
+                .Where(a => !a.Remote && a.State == AgentState.Offline && !mapped.Contains(a.Name) && now - a.Since > EndedLinger)
+                .Select(a => a.Key)];
+            foreach (var key in gone)
+                _agents.Remove(key);
+        }
+        foreach (var key in gone)
+            Removed?.Invoke(key);
     }
 
     /// <summary>
@@ -237,26 +384,28 @@ public sealed class AgentRegistry
         }
     }
 
-    /// <summary>Applies a local state change for the agent working in <paramref name="workingDirectory"/>.</summary>
+    /// <summary>
+    /// Applies a tool's change to the agent working in <paramref name="workingDirectory"/>: the session that announced
+    /// the call, else the most recently active session there.
+    /// </summary>
     public AgentSnapshot Update(string workingDirectory, Func<AgentSnapshot, AgentSnapshot?> change) =>
-        Update(workingDirectory, null, change);
+        TakeAnnouncement(workingDirectory) is { } announced
+            ? Update(announced.Cwd, announced.Transcript, change)
+            : Update(workingDirectory, null, change);
 
     /// <summary>
-    /// Applies a hook's change to the agent it came from. A hook's working directory follows the session's shell, which
-    /// can move into another folder, so a transcript that already belongs to an agent decides first; the folder decides
-    /// for a new transcript, and for one the folder's own agent holds.
+    /// Applies a hook's change to the session it came from. A hook's working directory follows the session's shell,
+    /// which can move into another folder, so the botling already holding the transcript decides first; a new transcript
+    /// takes the first vacant seat of its folder's name. Without a transcript, the folder's latest session takes it.
     /// </summary>
     public AgentSnapshot Update(string workingDirectory, string? transcript, Func<AgentSnapshot, AgentSnapshot?> change)
     {
-        var name = NameFor(workingDirectory);
+        var baseName = NameFor(workingDirectory);
         AgentSnapshot? next;
         lock (_gate)
         {
+            var name = transcript is null ? LatestSeat(baseName) : SessionSeat(baseName, transcript, DateTimeOffset.Now);
             var key = KeyFor(Host, name);
-            if (transcript is not null
-                && _agents.GetValueOrDefault(key)?.TranscriptPath != transcript
-                && _agents.Values.FirstOrDefault(a => !a.Remote && a.TranscriptPath == transcript) is { } owner)
-                key = owner.Key;
             var current = _agents.GetValueOrDefault(key)
                 ?? NewSnapshot(key, name);
             next = change(current);
@@ -273,19 +422,27 @@ public sealed class AgentRegistry
     /// <summary>Gives the agent in <paramref name="workingDirectory"/> a hue of its own choosing, kept in the config.</summary>
     public AgentSnapshot SetHue(string workingDirectory, int hue)
     {
-        var name = NameFor(workingDirectory);
-        _config.SetHue(name, workingDirectory.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? name, hue);
-        return Update(workingDirectory, current => current with { Hue = hue, White = false });
+        var agent = Update(workingDirectory, current => current with { Hue = hue, White = false });
+        if (IsSeatOne(agent, workingDirectory))
+            _config.SetHue(agent.Name, agent.Name, hue);
+        return agent;
     }
 
     /// <summary>Makes the agent in <paramref name="workingDirectory"/> white, kept in the config.</summary>
     public AgentSnapshot SetWhite(string workingDirectory)
     {
-        var name = NameFor(workingDirectory);
-        var hue = All().FirstOrDefault(a => !a.Remote && a.Name == name)?.Hue ?? FreeHue();
-        _config.SetWhite(name, workingDirectory.Split(['/', '\\'],StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? name, hue);
-        return Update(workingDirectory, current => current with { White = true });
+        var agent = Update(workingDirectory, current => current with { White = true });
+        if (IsSeatOne(agent, workingDirectory))
+            _config.SetWhite(agent.Name, agent.Name, agent.Hue ?? FreeHue());
+        return agent;
     }
+
+    /// <summary>
+    /// Whether a colour choice belongs in the config: only for the botling that carries the folder's own name. A
+    /// numbered one is a passing second session and keeps its colour in its own state. An unmapped name is its folder's
+    /// name, so the mapping it gets is keyed by that folder.
+    /// </summary>
+    bool IsSeatOne(AgentSnapshot agent, string workingDirectory) => agent.Name.Equals(NameFor(workingDirectory), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Stores a snapshot received from a peer. Peers never overwrite this machine's own agents.</summary>
     public void ApplyRemote(AgentSnapshot snapshot)
@@ -314,7 +471,7 @@ public sealed class AgentRegistry
     int FreeHue()
     {
         var used = _config.Mappings.Select(m => m.Hue).Concat(_agents.Values.Select(a => a.Hue)).OfType<int>()
-            .Concat(BotlingsConfig.DefaultHues).ToList();
+            .ToList();
         if (used.Count == 0)
             return 200;
         return Enumerable.Range(0, 72).Select(i => i * 5)

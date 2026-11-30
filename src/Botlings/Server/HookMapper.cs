@@ -11,7 +11,7 @@ public static class HookMapper
     /// </summary>
     static readonly string[] OwnToolPrefixes = ["mcp__botlings__", "mcp__botheads__"];
 
-    static bool IsOwnTool(string toolName) => OwnToolPrefixes.Any(p => toolName.StartsWith(p, StringComparison.Ordinal));
+    public static bool IsOwnTool(string toolName) => OwnToolPrefixes.Any(p => toolName.StartsWith(p, StringComparison.Ordinal));
 
     static readonly HashSet<string> AskingTools = new(StringComparer.Ordinal) { "AskUserQuestion", "ExitPlanMode" };
 

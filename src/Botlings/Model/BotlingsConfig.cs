@@ -77,9 +77,7 @@ public sealed class BotlingsConfig
             return loaded;
         }
 
-        var config = Profile is null
-            ? new BotlingsConfig { Agents = DefaultAgents() }
-            : new BotlingsConfig { Port = FreePort(7778) };
+        var config = CreateDefault();
         config._path = FilePath;
         config.Save();
         return config;
@@ -147,11 +145,9 @@ public sealed class BotlingsConfig
         throw new InvalidOperationException($"No free port from {from}.");
     }
 
-    static readonly List<AgentMapping> MacAgents = [new("Webshop", "Hazel", 185, 4), new("Webshop2", "Delia", 48, 5)];
-    static readonly List<AgentMapping> WindowsAgents = [new("Webshop", "Ida", 115, 1), new("Webshop2", "Lena", 268, 2), new("Webshop3", "Rita", 345, 3)];
-
-    /// <summary>Hues the default agents on every machine use, so a local guest avoids a peer's colour too.</summary>
-    public static IEnumerable<int> DefaultHues => MacAgents.Concat(WindowsAgents).Select(a => a.Hue!.Value);
-
-    static List<AgentMapping> DefaultAgents() => OperatingSystem.IsMacOS() ? [.. MacAgents] : [.. WindowsAgents];
+    /// <summary>
+    /// The config a first start writes: no agents, since every session is found from its hooks and named after its
+    /// repository. A profile gets a port of its own beside the default instance.
+    /// </summary>
+    public static BotlingsConfig CreateDefault() => Profile is null ? new() : new() { Port = FreePort(7778) };
 }

@@ -82,10 +82,11 @@ ew.jsonl", a => a with { State = AgentState.Thinking });
     public void Unconfigured_agents_get_a_hue_clear_of_every_known_agent()
     {
         var registry = Registry();
+        registry.ApplyRemote(new AgentSnapshot("MAC/Hazel", "Hazel", "MAC", AgentState.Done, null, DateTimeOffset.Now, false, true, 185));
         var other = registry.Update(@"C:\Code\Side\Botlings", a => a with { State = AgentState.Thinking });
 
         int Distance(int a, int b) => Math.Min(Math.Abs(a - b), 360 - Math.Abs(a - b));
-        Assert.All(BotlingsConfig.DefaultHues, hue => Assert.True(Distance(other.Hue!.Value, hue) >= 30, $"{other.Hue} vs {hue}"));
+        Assert.All(new[] { 115, 268, 185 }, hue => Assert.True(Distance(other.Hue!.Value, hue) >= 30, $"{other.Hue} vs {hue}"));
     }
 
     [Fact]
