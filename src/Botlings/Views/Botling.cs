@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Botlings.Model;
@@ -30,6 +31,10 @@ public sealed class Botling : Control
     IBrush _shell = null!;
     Color _numberInk;
     readonly double _offset;
+    readonly Reaction _reaction = new();
+    Point _pointer;
+
+    static double Now => Environment.TickCount64 / 1000.0;
 
     public Botling(AgentSnapshot agent)
     {
@@ -39,6 +44,7 @@ public sealed class Botling : Control
         Tint(agent.Hue ?? Math.Abs(hash % 360));
         Width = W;
         Height = H;
+        Cursor = new Cursor(StandardCursorType.Hand);
         UpdateTip();
     }
 
@@ -59,10 +65,11 @@ public sealed class Botling : Control
     static bool PoweredDown(AgentState state) => state is AgentState.Idle or AgentState.Offline;
 
     /// <summary>Keeps drawing a moment past an emote's end so the face settles back.</summary>
-    public bool Animated => (!PoweredDown(_agent.State) && !_agent.Silent) || _agent.EmoteUntil > DateTimeOffset.Now.AddSeconds(-1);
+    public bool Animated =>
+        (!PoweredDown(_agent.State) && !_agent.Silent) || _agent.EmoteUntil > DateTimeOffset.Now.AddSeconds(-1) || _reaction.Active(Now);
 
     /// <summary>Sleeping without an emote: animates only when another botling is moving and the window redraws anyway.</summary>
-    public bool Dozing => _agent.State == AgentState.Sleeping && !_agent.Emoting;
+    public bool Dozing => _agent.State == AgentState.Sleeping && !_agent.Emoting && !_reaction.Active(Now);
 
     /// <summary>Set by the window when nothing else moves: a dozing botling then holds still with a single Z.</summary>
     public bool LowPower { get; set; }
@@ -86,10 +93,52 @@ public sealed class Botling : Control
     /// <summary>Animation clock in seconds, advanced by the window.</summary>
     public double Phase { get; set; }
 
+    protected override void OnPointerEntered(PointerEventArgs e)
+    {
+        base.OnPointerEntered(e);
+        _pointer = e.GetPosition(this);
+        _reaction.Enter(Now);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        _pointer = e.GetPosition(this);
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        _reaction.Leave(Now);
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            _reaction.Press(Now);
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (e.InitialPressMouseButton == MouseButton.Left)
+            _reaction.Release(Now);
+    }
+
+    // A press that turns into a window drag loses the pointer without a release.
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _reaction.Cancel(Now);
+    }
+
     public override void Render(DrawingContext ctx)
     {
         var state = _agent.State;
-        var emote = _agent.Emoting ? _agent.Emote : null;
+        var now = Now;
+        var near = _reaction.Hover(now);
+        var emote = _agent.Emoting ? _agent.Emote : _reaction.Cheering(now) ? "happy" : null;
         var still = (PoweredDown(state) || _agent.Silent || (Dozing && LowPower)) && emote is null;
         var t = still ? 0 : Phase + _offset;
 
@@ -101,12 +150,28 @@ public sealed class Botling : Control
             _ => Math.Sin(t * 1.7) * 2.5,
         };
 
+        // Hovered, it perks up toward you. One already calling for you hops eagerly instead; a sleeper stays down.
+        var perk = 0.0;
+        if (state == AgentState.NeedsYou && emote is null)
+            hover += (-2 - Math.Abs(Math.Sin(t * 5.5)) * 9 - hover) * near;
+        else if (state != AgentState.Sleeping)
+        {
+            hover -= (state == AgentState.Offline ? 2 : 4) * near;
+            perk = 0.05 * near;
+        }
+
         if (!Bare)
             DrawShadow(ctx, hover);
 
-        using (ctx.PushTransform(Matrix.CreateTranslation(0, hover)))
+        // Squash and stretch about the bottom of the head, keeping its volume.
+        var stretch = _reaction.Stretch(now);
+        var body = Matrix.CreateTranslation(-Cx, -HeadBottom)
+            * Matrix.CreateScale((1 + perk) * (1 + (1 - stretch) * 0.6), (1 + perk) * stretch)
+            * Matrix.CreateTranslation(Cx, HeadBottom + hover);
+
+        using (ctx.PushTransform(body))
         {
-            DrawBuiltIn(ctx, state, emote, t);
+            DrawBuiltIn(ctx, state, emote, t, Gaze(hover, near), near);
             if (Outfit is { } outfit)
                 DrawOutfit(ctx, outfit, state);
         }
@@ -119,29 +184,48 @@ public sealed class Botling : Control
             DrawDetail(ctx, detail, 102, new SolidColorBrush(StateColor(state)));
     }
 
-    /// <summary>The botling drawn in code: shell, side lights, number, visor, and the face for the emote or state.</summary>
-    void DrawBuiltIn(DrawingContext ctx, AgentState state, string? emote, double t)
+    /// <summary>Where the face turns to look at the pointer, a few units at most, as far as the botling has noticed it.</summary>
+    Vector Gaze(double hover, double near)
+    {
+        var toward = _pointer - new Point(Cx, EyeY + hover);
+        var length = Math.Sqrt(toward.X * toward.X + toward.Y * toward.Y);
+        if (near <= 0 || length < 0.01)
+            return default;
+        var reach = Math.Min(length / 20, 1) * near;
+        return new Vector(toward.X / length * 2.5 * reach, toward.Y / length * 1.5 * reach);
+    }
+
+    /// <summary>
+    /// The botling drawn in code: shell, side lights, number, visor, and the face for the emote or state, turned toward
+    /// the pointer by <paramref name="gaze"/>. <paramref name="near"/> is how far it has noticed the pointer.
+    /// </summary>
+    void DrawBuiltIn(DrawingContext ctx, AgentState state, string? emote, double t, Vector gaze, double near)
     {
         ctx.DrawGeometry(state == AgentState.Offline ? ShellOff : _shell, ShellEdge, HeadShape);
         DrawGloss(ctx);
-        DrawAccent(ctx, state, t);
+        DrawAccent(ctx, state, t, near);
         DrawNumber(ctx, state);
         ctx.DrawEllipse(Visor, null, new Point(Cx, VisorY), 23.5, 16.5);
         DrawVisorSheen(ctx);
-        if (emote is not null)
-            Emotes.Draw(ctx, emote, new Point(Cx, EyeY), EyeDx, new Point(Cx, MouthY), t);
-        else if (state == AgentState.Sleeping)
-            DrawSleeping(ctx, t, LowPower);
-        else if (_agent.Silent)
+        using (ctx.PushTransform(Matrix.CreateTranslation(gaze)))
         {
-            foreach (var side in new[] { -1, 1 })
-                Line(ctx, new Point(Cx + side * EyeDx, EyeY + 1.5), 4, 0, StateColor(state), 0.35);
+            if (emote is not null)
+                Emotes.Draw(ctx, emote, new Point(Cx, EyeY), EyeDx, new Point(Cx, MouthY), t);
+            else if (state == AgentState.Sleeping)
+                DrawSleeping(ctx, t, peek: near > 0.5);
+            else if (_agent.Silent)
+            {
+                foreach (var side in new[] { -1, 1 })
+                    Line(ctx, new Point(Cx + side * EyeDx, EyeY + 1.5), 4, 0, StateColor(state), 0.35);
+            }
+            else
+            {
+                DrawEyes(ctx, state, t);
+                DrawMouth(ctx, state, t);
+            }
         }
-        else
-        {
-            DrawEyes(ctx, state, t);
-            DrawMouth(ctx, state, t);
-        }
+        if (emote is null && state == AgentState.Sleeping)
+            DrawSleepZs(ctx, t, LowPower);
     }
 
     static void DrawShadow(DrawingContext ctx, double hover)
@@ -165,24 +249,32 @@ public sealed class Botling : Control
     }
 
     /// <summary>A small light on the side of the shell in the agent's own colour, so botlings tell apart at a glance.</summary>
-    void DrawAccent(DrawingContext ctx, AgentState state, double t)
+    /// <remarks>The lights flare as the botling notices the pointer.</remarks>
+    void DrawAccent(DrawingContext ctx, AgentState state, double t, double near)
     {
         var on = PoweredDown(state) ? 0.12 : 0.75 + 0.25 * Math.Sin(t * 2);
+        var halo = Math.Min(1, on * 0.35 + 0.3 * near);
+        var core = Math.Min(1, on + 0.5 * near);
         foreach (var x in new[] { Cx - HeadHalfWidth + 2.5, Cx + HeadHalfWidth - 2.5 })
         {
-            ctx.DrawEllipse(new SolidColorBrush(_accent, on * 0.35), null, new Point(x, VisorY), 3.5, 6);
-            ctx.DrawEllipse(new SolidColorBrush(_accent, on), null, new Point(x, VisorY), 1.6, 4);
+            ctx.DrawEllipse(new SolidColorBrush(_accent, halo), null, new Point(x, VisorY), 3.5 + 1.5 * near, 6 + 2 * near);
+            ctx.DrawEllipse(new SolidColorBrush(_accent, core), null, new Point(x, VisorY), 1.6, 4);
         }
     }
 
-    /// <summary>Closed, downturned eyes and z's drifting up off the visor.</summary>
-    static void DrawSleeping(DrawingContext ctx, double t, bool still)
+    /// <summary>Closed, downturned eyes, or one opened a crack to <paramref name="peek"/> at the pointer.</summary>
+    static void DrawSleeping(DrawingContext ctx, double t, bool peek)
     {
         var color = StateColor(AgentState.Sleeping);
         var breathe = 0.6 + 0.2 * Math.Sin(t * 0.35);
         foreach (var side in new[] { -1, 1 })
         {
             var c = new Point(Cx + side * EyeDx, EyeY + 1);
+            if (peek && side == 1)
+            {
+                Dome(ctx, c + new Vector(0, -1.5), 4.5, 2.6, color, 0.9);
+                continue;
+            }
             var lid = new StreamGeometry();
             using (var g = lid.Open())
             {
@@ -193,7 +285,6 @@ public sealed class Botling : Control
             ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, breathe), 1.8, lineCap: PenLineCap.Round), lid);
         }
         ctx.DrawEllipse(new SolidColorBrush(color, 0.5 * breathe), null, new Point(Cx, MouthY), 1.6, 1.3);
-        DrawSleepZs(ctx, t, still);
     }
 
     /// <summary>The z's drifting up off the head, or a single Z when it holds still.</summary>
