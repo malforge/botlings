@@ -79,6 +79,7 @@ public partial class MainWindow : Window
         };
         Closing += (_, _) => _config.Save();
         Closed += (_, _) => _outfitWatcher.Dispose();
+        Opened += (_, _) => PowerEvents.Watch(this);
     }
 
     void PlaceHome()
@@ -93,7 +94,8 @@ public partial class MainWindow : Window
         if (screen is null)
             return null;
         var units = PositionUnitsPerDip();
-        return HomeSpot.For(screen.WorkingArea, PixelSize.FromSize(Bounds.Size, units), _config.Layout, (int)Math.Round(8 * units));
+        return HomeSpot.For(screen.WorkingArea, PixelSize.FromSize(Bounds.Size, units), _config.Layout, (int)Math.Round(8 * units),
+            slot: BotlingsConfig.Profile is null ? 0 : 1);
     }
 
     DispatcherTimer? _glide;
@@ -177,7 +179,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Resizes the botlings, keeping the remote where it is on screen.</summary>
-    void Resize(double scale)
+    public void Resize(double scale)
     {
         if (scale == _config.Scale)
             return;
@@ -423,6 +425,24 @@ public partial class MainWindow : Window
         BeginMoveDrag(press);
     }
 
+    SettingsWindow? _settings;
+
+    /// <summary>Opens the settings window, or brings the open one forward.</summary>
+    public void OpenSettings()
+    {
+        if (_settings is { } open)
+        {
+            open.Activate();
+            return;
+        }
+        _settings = new SettingsWindow(this, _config);
+        _settings.Closed += (_, _) => _settings = null;
+        _settings.Show();
+    }
+
+    /// <summary>Asks for a name and starts a further instance under it.</summary>
+    public static void NewInstance() => new NewInstanceWindow().Show();
+
     public void OpenConfig() =>
         Process.Start(new ProcessStartInfo(BotlingsConfig.FilePath) { UseShellExecute = true });
 
@@ -447,11 +467,15 @@ public partial class MainWindow : Window
         var outfit = new MenuItem { Header = AppMenu.Outfit, ItemsSource = OutfitItems() };
         var forget = new MenuItem { Header = AppMenu.Forget };
         forget.Click += (_, _) => ForgetOffline();
+        var settings = new MenuItem { Header = AppMenu.Settings };
+        settings.Click += (_, _) => OpenSettings();
+        var instance = new MenuItem { Header = AppMenu.NewInstance };
+        instance.Click += (_, _) => NewInstance();
         var config = new MenuItem { Header = AppMenu.OpenConfig };
         config.Click += (_, _) => OpenConfig();
         var quit = new MenuItem { Header = AppMenu.Quit };
         quit.Click += (_, _) => App.Quit();
-        var menu = new ContextMenu { ItemsSource = new Control[] { hide, layout, outfit, forget, config, new Separator(), quit } };
+        var menu = new ContextMenu { ItemsSource = new Control[] { hide, layout, outfit, forget, new Separator(), settings, instance, config, new Separator(), quit } };
         menu.Opening += (_, _) => outfit.ItemsSource = OutfitItems();
         return menu;
     }

@@ -32,6 +32,9 @@ public sealed class RelayPacing
         _sentAt = now;
     }
 
+    /// <summary>Forgets the last digest, so the next goes out at once: after a goodbye, or on waking.</summary>
+    public void Reset() => _sent = null;
+
     /// <summary>The latest the next digest goes out if nothing changes.</summary>
     public DateTimeOffset NextBy(DateTimeOffset now, IReadOnlyList<AgentSnapshot> agents) => now + QuietFor(agents);
 

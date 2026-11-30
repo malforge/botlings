@@ -73,4 +73,12 @@ public sealed class NtfyRelayTests
 
         Assert.False(NtfyRelay.Enabled(config));
     }
+
+    [Fact]
+    public void A_relay_switched_off_stays_off_but_keeps_its_settings()
+    {
+        var config = new BotlingsConfig { Token = "secret", Relay = new RelaySettings { Topic = "botlings-1", Enabled = false } };
+
+        Assert.False(NtfyRelay.Enabled(config));
+    }
 }

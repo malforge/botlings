@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using Botlings.Model;
 using Botlings.Server;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Botlings.Tests;
@@ -43,6 +44,33 @@ public class ServerHostTests
         finally
         {
             await app.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    public async Task Only_the_local_network_listens_beyond_this_machine(bool localNetwork, bool relay, bool loopbackOnly)
+    {
+        var config = new BotlingsConfig
+        {
+            Port = FreePort(),
+            Token = "key",
+            LocalNetwork = localNetwork,
+            Relay = relay ? new RelaySettings { Server = "http://127.0.0.1:9", Topic = "botlings-test" } : null,
+        };
+        var app = await ServerHost.StartAsync(config, new AgentRegistry(config));
+        try
+        {
+            var addresses = app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()
+                .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!.Addresses;
+
+            Assert.Equal(loopbackOnly, addresses.All(a => a.Contains("127.0.0.1")));
+        }
+        finally
+        {
+            ServerHost.Stop(app);
         }
     }
 }

@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Botlings.Model;
+using Botlings.Server;
+using Microsoft.AspNetCore.Builder;
 using Botlings.Views;
 
 namespace Botlings;
@@ -11,6 +13,17 @@ public partial class App : Application
 {
     public static BotlingsConfig Config { get; set; } = null!;
     public static AgentRegistry Registry { get; set; } = null!;
+
+    /// <summary>The server for hooks, MCP and peers; replaced when the network settings change.</summary>
+    public static WebApplication Server { get; set; } = null!;
+
+    /// <summary>Applies changed network settings: stops the server and starts it again with the config as it now is.</summary>
+    public static async Task RestartServerAsync()
+    {
+        var old = Server;
+        await Task.Run(() => old.StopAsync());
+        Server = await Task.Run(() => ServerHost.StartAsync(Config, Registry));
+    }
 
     /// <summary>Shows only the splash and quits after it, to preview it without starting the app.</summary>
     public static bool SplashOnly { get; set; }
@@ -65,6 +78,10 @@ public partial class App : Application
             var outfit = new NativeMenuItem(AppMenu.Outfit) { Menu = outfits };
             var forget = new NativeMenuItem(AppMenu.Forget);
             forget.Click += (_, _) => window.ForgetOffline();
+            var settings = new NativeMenuItem(AppMenu.Settings);
+            settings.Click += (_, _) => window.OpenSettings();
+            var instance = new NativeMenuItem(AppMenu.NewInstance);
+            instance.Click += (_, _) => MainWindow.NewInstance();
             var config = new NativeMenuItem(AppMenu.OpenConfig);
             config.Click += (_, _) => window.OpenConfig();
             var quit = new NativeMenuItem(AppMenu.Quit);
@@ -74,7 +91,7 @@ public partial class App : Application
             {
                 Icon = TrayIconImage.Create(),
                 ToolTipText = BotlingsConfig.Profile is { } profile ? $"Botlings ({profile})" : "Botlings",
-                Menu = new NativeMenu { Items = { toggle, layout, outfit, forget, config, new NativeMenuItemSeparator(), quit } },
+                Menu = new NativeMenu { Items = { toggle, layout, outfit, forget, new NativeMenuItemSeparator(), settings, instance, config, new NativeMenuItemSeparator(), quit } },
             };
             tray.Clicked += (_, _) => { window.SetHidden(window.IsVisible); Sync(); };
             window.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) Sync(); };

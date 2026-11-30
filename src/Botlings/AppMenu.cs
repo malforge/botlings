@@ -11,7 +11,9 @@ static class AppMenu
     public const string NoOutfit = "No outfit";
     public const string OpenOutfits = "Open outfits folder";
     public const string Forget = "Forget offline botlings";
-    public const string OpenConfig = "Open config";
+    public const string Settings = "Settings…";
+    public const string NewInstance = "New instance…";
+    public const string OpenConfig = "Open config file";
     public const string Quit = "Quit";
 
     /// <summary>The layout switch names the layout it switches to.</summary>

@@ -32,7 +32,7 @@ public sealed class RemoteControl : Control
         set { _canShrink = value; InvalidateVisual(); }
     }
 
-    public RemoteControl() => ToolTip.SetTip(this, "Menu: hide, layout, forget offline botlings, config, quit\n+ bigger botlings\n- smaller botlings\nTarget: back to the default position");
+    public RemoteControl() => ToolTip.SetTip(this, "Menu: hide, layout, outfit, forget offline botlings, settings, quit\n+ bigger botlings\n- smaller botlings\nTarget: back to the default position");
 
     /// <summary>The button under a point in this control's coordinates, if any.</summary>
     public RemoteButton? ButtonAt(Point p)

@@ -25,7 +25,8 @@ public static class ServerHost
 
     public static async Task<WebApplication> StartAsync(BotlingsConfig config, AgentRegistry registry)
     {
-        var peering = config.Token.Length > 0;
+        // Only local network sync listens beyond this machine; the relay connects outward, and hooks and MCP stay local.
+        var peering = config.LocalNetworkOn;
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -87,12 +88,6 @@ public static class ServerHost
             var sync = new PeerSync(config, registry);
             app.Lifetime.ApplicationStopping.Register(sync.Dispose);
 
-            if (NtfyRelay.Enabled(config))
-            {
-                var relay = new NtfyRelay(config, registry);
-                app.Lifetime.ApplicationStopping.Register(relay.Dispose);
-                app.MapGet("/relay", () => relay.Status);
-            }
             var expected = Encoding.UTF8.GetBytes(config.Token);
 
             app.MapPost("/peer", async (HttpRequest request) =>
@@ -112,6 +107,13 @@ public static class ServerHost
                 sync.Receive(snapshots, request.HttpContext.Connection.RemoteIpAddress, port);
                 return Results.NoContent();
             });
+        }
+
+        if (NtfyRelay.Enabled(config))
+        {
+            var relay = new NtfyRelay(config, registry);
+            app.Lifetime.ApplicationStopping.Register(relay.Dispose);
+            app.MapGet("/relay", () => relay.Status);
         }
 
         await app.StartAsync();

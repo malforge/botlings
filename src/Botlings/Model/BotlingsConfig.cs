@@ -8,8 +8,18 @@ public sealed class BotlingsConfig
 {
     public int Port { get; set; } = 7777;
 
-    /// <summary>Shared secret that peers send on /peer. Empty disables peer sync.</summary>
+    /// <summary>The pairing key: every machine that pairs holds the same one. Peers send it on /peer, and the relay seals with it.</summary>
     public string Token { get; set; } = "";
+
+    /// <summary>Whether to sync with peers on the local network, which listens beyond this machine; null in a config from before the setting.</summary>
+    public bool? LocalNetwork { get; set; }
+
+    /// <summary>Whether local network sync runs: switched on, or set up before the switch existed, and with a key to pair by.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LocalNetworkOn => Token.Length > 0 && (LocalNetwork ?? true);
+
+    /// <summary>A new pairing key: 32 random bytes, in characters that survive copying between machines.</summary>
+    public static string NewPairingKey() => System.Buffers.Text.Base64Url.EncodeToString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
 
     /// <summary>Base URLs of other Botlings instances, e.g. http://my-mac.local:7777.</summary>
     public List<string> Peers { get; set; } = [];
@@ -52,9 +62,10 @@ public sealed class BotlingsConfig
     /// </summary>
     public static string? Profile { get; set; }
 
-    public static string Folder => Profile is null
-        ? Path.Combine(AppData, "Botlings")
-        : Path.Combine(AppData, "Botlings", "profiles", Profile);
+    /// <summary>The default instance's folder, which also holds every other instance's under <c>profiles</c>.</summary>
+    public static string Root => Path.Combine(AppData, "Botlings");
+
+    public static string Folder => Profile is null ? Root : Instances.Folder(Root, Profile);
 
     public static string FilePath => Path.Combine(Folder, "config.json");
 
@@ -89,6 +100,13 @@ public sealed class BotlingsConfig
 
     /// <summary>Where <see cref="Save"/> writes. Only a config from <see cref="Load"/> has one, so one built in code never touches the file.</summary>
     string? _path;
+
+    /// <summary>Writes this config to <paramref name="path"/>, where every later <see cref="Save"/> goes too.</summary>
+    public void SaveAs(string path)
+    {
+        _path = path;
+        Save();
+    }
 
     public void Save()
     {

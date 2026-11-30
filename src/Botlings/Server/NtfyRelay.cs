@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Botlings.Model;
+using Botlings.Platform;
 
 namespace Botlings.Server;
 
@@ -45,19 +46,51 @@ public sealed partial class NtfyRelay : IDisposable
             _publish.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             _subscribe.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
-        registry.Changed += a => { if (!a.Remote) _ = SendIfDueAsync(); };
+        registry.Changed += OnChanged;
         _timer = new Timer(_ => { _inbox.Check(DateTimeOffset.Now); _ = SendIfDueAsync(); }, null, TimeSpan.FromSeconds(2), TickEvery);
+        PowerEvents.Sleeping += OnSleeping;
+        PowerEvents.Woke += OnWoke;
         _ = Task.Run(ListenAsync);
     }
 
-    [GeneratedRegex("^[-_A-Za-z0-9]{1,64}$")]
-    private static partial Regex TopicName();
+    void OnChanged(AgentSnapshot agent)
+    {
+        if (!agent.Remote)
+            _ = SendIfDueAsync();
+    }
+
+    /// <summary>Peers learn at once that this machine went to sleep, rather than when its next digest is overdue.</summary>
+    void OnSleeping() => SayGoodbye(TimeSpan.FromSeconds(2));
+
+    /// <summary>On waking, the botlings come back with the first digest rather than at the next keep-alive.</summary>
+    void OnWoke()
+    {
+        _retryAt = default;
+        _pacing.Reset();
+        _ = SendIfDueAsync();
+    }
+
+    /// <summary>Sends a goodbye, waiting at most <paramref name="wait"/>; the next digest after it goes out at once.</summary>
+    void SayGoodbye(TimeSpan wait)
+    {
+        var now = DateTimeOffset.Now;
+        using var bye = new CancellationTokenSource(wait);
+        try
+        {
+            // Off the caller's thread: a UI thread that is ending runs no continuations.
+            Task.Run(() => PublishAsync(new RelayDigest(AgentRegistry.Host, now, now, true, []), bye.Token)).Wait(wait);
+        }
+        catch (AggregateException)
+        {
+        }
+        _pacing.Reset();
+    }
 
     /// <summary>Whether the config sets up a relay: a plain topic name on an http(s) server, and the peer token to seal with.</summary>
     public static bool Enabled(BotlingsConfig config) =>
         config.Token.Length > 0
-        && config.Relay is { } relay
-        && TopicName().IsMatch(relay.Topic)
+        && config.Relay is { Enabled: true } relay
+        && RelaySettings.IsTopicName(relay.Topic)
         && Uri.TryCreate(relay.Server, UriKind.Absolute, out var server)
         && server.Scheme is "http" or "https";
 
@@ -207,17 +240,12 @@ public sealed partial class NtfyRelay : IDisposable
 
     public void Dispose()
     {
+        _registry.Changed -= OnChanged;
+        PowerEvents.Sleeping -= OnSleeping;
+        PowerEvents.Woke -= OnWoke;
         _timer.Dispose();
         _stop.Cancel();
-        try
-        {
-            var now = DateTimeOffset.Now;
-            using var bye = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            PublishAsync(new RelayDigest(AgentRegistry.Host, now, now, true, []), bye.Token).Wait(TimeSpan.FromSeconds(3));
-        }
-        catch (AggregateException)
-        {
-        }
+        SayGoodbye(TimeSpan.FromSeconds(3));
         _publish.Dispose();
         _subscribe.Dispose();
         _stop.Dispose();

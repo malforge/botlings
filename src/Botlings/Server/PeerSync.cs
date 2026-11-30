@@ -37,8 +37,14 @@ public sealed class PeerSync : IDisposable
         _registry = registry;
         _http.DefaultRequestHeaders.Add(TokenHeader, config.Token);
         _http.DefaultRequestHeaders.Add(PortHeader, config.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        registry.Changed += a => { if (!a.Remote) _ = PushAsync([a]); };
+        registry.Changed += OnChanged;
         _timer = new Timer(_ => Tick(), null, TimeSpan.FromSeconds(2), Heartbeat);
+    }
+
+    void OnChanged(AgentSnapshot agent)
+    {
+        if (!agent.Remote)
+            _ = PushAsync([agent]);
     }
 
     /// <summary>Every base URL this machine pushes to: the configured peers and the ones that pushed here.</summary>
@@ -93,6 +99,7 @@ public sealed class PeerSync : IDisposable
 
     public void Dispose()
     {
+        _registry.Changed -= OnChanged;
         _timer.Dispose();
         _http.Dispose();
     }

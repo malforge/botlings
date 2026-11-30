@@ -20,7 +20,7 @@ class Program
         BotlingsConfig.Profile = ProfileArgument(args) ?? Environment.GetEnvironmentVariable("BOTLINGS_PROFILE");
         App.Config = BotlingsConfig.Load();
         App.Registry = new AgentRegistry(App.Config, AgentRegistry.DefaultStatePath);
-        var server = ServerHost.StartAsync(App.Config, App.Registry).GetAwaiter().GetResult();
+        App.Server = ServerHost.StartAsync(App.Config, App.Registry).GetAwaiter().GetResult();
         MacDisplay.WaitUntilAwake();
 
         try
@@ -29,7 +29,7 @@ class Program
         }
         finally
         {
-            ServerHost.Stop(server);
+            ServerHost.Stop(App.Server);
         }
     }
 

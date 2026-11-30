@@ -85,6 +85,18 @@ public sealed class RelayPacingTests
     }
 
     [Fact]
+    public void After_a_goodbye_or_a_wake_the_next_digest_goes_out_at_once()
+    {
+        var pacing = new RelayPacing();
+        List<AgentSnapshot> same = [Agent("Ida", AgentState.Thinking)];
+        pacing.Sent(T0, same);
+
+        pacing.Reset();
+
+        Assert.True(pacing.Due(T0.AddSeconds(1), same));
+    }
+
+    [Fact]
     public void An_emote_that_ended_is_no_change()
     {
         var ended = Agent("Ida", AgentState.Done) with { Emote = "happy", EmoteUntil = T0.AddSeconds(3) };
