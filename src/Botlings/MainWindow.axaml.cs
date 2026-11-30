@@ -389,7 +389,7 @@ public partial class MainWindow : Window
         _pressedAt = null;
         _press = null;
         if (botling is not null)
-            ClaudeDesktop.Open(botling.Agent.SessionUrl);
+            ClaudeDesktop.Open(botling.Agent.SessionUrl, botling.Agent.DesktopSession);
         switch (button)
         {
             case RemoteButton.Menu:

@@ -7,8 +7,14 @@ namespace Botlings.Platform;
 /// <summary>Opens an agent's session, or failing that brings Claude Desktop forward.</summary>
 static partial class ClaudeDesktop
 {
-    public static void Open(string? sessionUrl)
+    public static void Open(string? sessionUrl, string? desktopSession = null)
     {
+        if (desktopSession is not null)
+        {
+            Process.Start(new ProcessStartInfo(DesktopSessions.Link(desktopSession)) { UseShellExecute = true });
+            return;
+        }
+
         if (SessionUrl.IsValid(sessionUrl))
         {
             // claude://claude.ai/<path> opens a claude.ai route inside the desktop app instead of the browser.

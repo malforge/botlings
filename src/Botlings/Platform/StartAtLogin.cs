@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security;
 
 namespace Botlings.Platform;
@@ -40,6 +41,7 @@ static partial class StartAtLogin
         using var _ = Process.Start(new ProcessStartInfo(exe) { ArgumentList = { "--profile", profile }, UseShellExecute = false });
     }
 
+    [SupportedOSPlatform("windows")]
     static void CreateShortcut(string path, string target, string arguments)
     {
         var shellType = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("Windows Script Host is unavailable.");

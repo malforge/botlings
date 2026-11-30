@@ -25,7 +25,8 @@ public sealed record AgentSnapshot(
     DateTimeOffset? LastHook = null,
     bool Silent = false,
     bool Asleep = false,
-    bool White = false)
+    bool White = false,
+    string? DesktopSession = null)
 {
     public bool Emoting => Emote is not null && EmoteUntil > DateTimeOffset.Now;
 }

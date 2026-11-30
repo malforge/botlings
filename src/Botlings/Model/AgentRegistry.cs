@@ -32,6 +32,8 @@ public sealed class AgentRegistry
 
     readonly string? _statePath;
 
+    public IReadOnlyList<string> DesktopRoots { get; init; } = DesktopSessions.DefaultRoots();
+
     /// <param name="statePath">Where this machine's agents persist across restarts; null keeps state in memory only.</param>
     public AgentRegistry(BotlingsConfig config, string? statePath = null)
     {
@@ -355,17 +357,23 @@ public sealed class AgentRegistry
     public static AgentSnapshot WithTranscript(AgentSnapshot agent, string? transcript) =>
         transcript is null || transcript == agent.TranscriptPath
             ? agent
-            : agent with { TranscriptPath = transcript, SessionUrl = agent.TranscriptPath is null ? agent.SessionUrl : null };
+            : agent with
+            {
+                TranscriptPath = transcript,
+                SessionUrl = agent.TranscriptPath is null ? agent.SessionUrl : null,
+                DesktopSession = agent.TranscriptPath is null ? agent.DesktopSession : null,
+            };
 
     readonly Dictionary<string, long> _scanned = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Fills in the claude.ai URL of every local agent that has none, from its transcript. A transcript is read again
-    /// only once it has grown, since the URL line can first appear partway through a session.
+    /// Fills in where a click takes every local agent that has nowhere yet: the claude.ai URL from its transcript, else
+    /// the Claude Desktop session the app keeps a record of. A transcript is read again only once it has grown, since the
+    /// URL line can first appear partway through a session.
     /// </summary>
     public void DiscoverSessionUrls()
     {
-        foreach (var agent in All().Where(a => !a.Remote && a.SessionUrl is null && a.TranscriptPath is not null))
+        foreach (var agent in All().Where(a => !a.Remote && a.SessionUrl is null && a.DesktopSession is null && a.TranscriptPath is not null))
         {
             var path = agent.TranscriptPath!;
             long length;
@@ -377,13 +385,15 @@ public sealed class AgentRegistry
                     continue;
                 _scanned[path] = length;
             }
-            if (SessionUrlFinder.Find(path) is not { } url)
+            var url = SessionUrlFinder.Find(path);
+            var desktop = url is null ? DesktopSessions.Find(path, DesktopRoots) : null;
+            if (url is null && desktop is null)
                 continue;
             lock (_gate)
             {
-                if (!_agents.TryGetValue(agent.Key, out var current) || current.SessionUrl is not null || current.TranscriptPath != path)
+                if (!_agents.TryGetValue(agent.Key, out var current) || current.SessionUrl is not null || current.DesktopSession is not null || current.TranscriptPath != path)
                     continue;
-                _agents[agent.Key] = current with { SessionUrl = url };
+                _agents[agent.Key] = current with { SessionUrl = url, DesktopSession = desktop };
             }
             Changed?.Invoke(All().Single(a => a.Key == agent.Key));
         }

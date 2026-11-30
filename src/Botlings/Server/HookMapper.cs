@@ -58,7 +58,7 @@ public static class HookMapper
                     : current with { State = AgentState.Done, Detail = null };
 
             case "SessionEnd":
-                return current with { State = AgentState.Offline, Detail = null, Declared = false, SessionUrl = null, Asleep = false };
+                return current with { State = AgentState.Offline, Detail = null, Declared = false, SessionUrl = null, DesktopSession = null, Asleep = false };
 
             default:
                 return null;

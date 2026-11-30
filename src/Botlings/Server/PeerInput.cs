@@ -37,8 +37,8 @@ public static class PeerInput
             Silent: s.Silent, Asleep: s.Asleep, White: s.White);
     }
 
-    /// <summary>What this machine sends: its botlings, without local file paths or bookkeeping.</summary>
-    public static AgentSnapshot Outgoing(AgentSnapshot s) => s with { TranscriptPath = null, LastHook = null };
+    /// <summary>What this machine sends: its botlings, without local file paths, bookkeeping or links only this machine can open.</summary>
+    public static AgentSnapshot Outgoing(AgentSnapshot s) => s with { TranscriptPath = null, LastHook = null, DesktopSession = null };
 
     static string? Clip(string? text, int max)
     {
