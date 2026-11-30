@@ -41,8 +41,11 @@ public sealed class BotlingsTools(AgentRegistry registry)
     [Description("Choose the colour of this agent's botling. It persists across restarts. Pick something clear of the other agents' colours (see list_agents).")]
     public string SetColor(
         [Description("Absolute working directory of this session; identifies the agent.")] string workingDirectory,
-        [Description("A hue in degrees (0-359), a #RRGGBB colour, or a name: red, orange, amber, yellow, lime, green, mint, teal, cyan, sky, blue, indigo, violet, purple, magenta, pink, rose.")] string color)
+        [Description("A hue in degrees (0-359), a #RRGGBB colour, or a name: red, orange, amber, yellow, lime, green, mint, teal, cyan, sky, blue, indigo, violet, purple, magenta, pink, rose, or white.")] string color)
     {
+        if (ColorHue.IsWhite(color))
+            return $"{registry.SetWhite(workingDirectory).Name} is now white.";
+
         if (ColorHue.Parse(color) is not { } hue)
             return $"Could not read '{color}' as a colour.";
 

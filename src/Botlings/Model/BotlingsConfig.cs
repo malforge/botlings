@@ -111,15 +111,20 @@ public sealed class BotlingsConfig
     }
 
     /// <summary>Records an agent's chosen hue, adding a mapping for an agent that had none.</summary>
-    public void SetHue(string name, string folder, int hue)
+    public void SetHue(string name, string folder, int hue) => SetColour(name, folder, hue, white: false);
+
+    /// <summary>Records that an agent chose white, keeping its hue for when it picks a colour again.</summary>
+    public void SetWhite(string name, string folder, int hue) => SetColour(name, folder, hue, white: true);
+
+    void SetColour(string name, string folder, int hue, bool white)
     {
         lock (Gate)
         {
             var i = Agents.FindIndex(a => a.Name == name);
             if (i >= 0)
-                Agents[i] = Agents[i] with { Hue = hue };
+                Agents[i] = Agents[i] with { Hue = white ? Agents[i].Hue ?? hue : hue, White = white };
             else
-                Agents.Add(new AgentMapping(folder, name, hue));
+                Agents.Add(new AgentMapping(folder, name, hue, White: white));
         }
         Save();
     }

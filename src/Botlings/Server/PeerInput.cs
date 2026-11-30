@@ -34,7 +34,7 @@ public static class PeerInput
             Number: s.Number is >= 0 and < 100 ? s.Number : null,
             Emote: emote, EmoteUntil: until,
             SessionUrl: SessionUrl.IsValid(s.SessionUrl) ? s.SessionUrl : null,
-            Silent: s.Silent, Asleep: s.Asleep);
+            Silent: s.Silent, Asleep: s.Asleep, White: s.White);
     }
 
     /// <summary>What this machine sends: its botlings, without local file paths or bookkeeping.</summary>

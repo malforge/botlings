@@ -12,6 +12,10 @@ public static class ColorHue
         ["violet"] = 262, ["purple"] = 280, ["magenta"] = 305, ["pink"] = 330, ["rose"] = 345,
     };
 
+    /// <summary>Whether the colour asked for is white, which botlings show as an untinted shell rather than a hue.</summary>
+    public static bool IsWhite(string color) =>
+        color.Trim() is var text && (text.Equals("white", StringComparison.OrdinalIgnoreCase) || text.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase));
+
     public static int? Parse(string color)
     {
         var text = color.Trim();

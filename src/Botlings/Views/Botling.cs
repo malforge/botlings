@@ -30,6 +30,7 @@ public sealed class Botling : Control
     Color _accent;
     IBrush _shell = null!;
     Color _numberInk;
+    int _hue;
     readonly double _offset;
     readonly Reaction _reaction = new();
     Point _pointer;
@@ -41,7 +42,7 @@ public sealed class Botling : Control
         _agent = agent;
         var hash = agent.Name.Aggregate(17, (h, c) => h * 31 + char.ToLowerInvariant(c));
         _offset = Math.Abs(hash % 1000) / 100.0;
-        Tint(agent.Hue ?? Math.Abs(hash % 360));
+        Tint(agent.Hue ?? Math.Abs(hash % 360), agent.White);
         Width = W;
         Height = H;
         Cursor = new Cursor(StandardCursorType.Hand);
@@ -53,8 +54,8 @@ public sealed class Botling : Control
         get => _agent;
         set
         {
-            if (value.Hue is { } hue && hue != _agent.Hue)
-                Tint(hue);
+            if ((value.Hue is { } hue && hue != _agent.Hue) || value.White != _agent.White)
+                Tint(value.Hue ?? _hue, value.White);
             _agent = value;
             UpdateTip();
             InvalidateVisual();
@@ -525,9 +526,22 @@ public sealed class Botling : Control
         return geo;
     }
 
-    /// <summary>A soft pastel shell in the agent's hue, with a brighter side light in the same hue.</summary>
-    void Tint(int hue)
+    static readonly IBrush ShellWhite = Vertical("#FFFFFF", "#EEF1F5", "#CDD3DA");
+
+    /// <summary>
+    /// A soft pastel shell in the agent's hue, with a brighter side light in the same hue; or a white shell, whose side
+    /// lights are steel blue so they still show against it.
+    /// </summary>
+    void Tint(int hue, bool white)
     {
+        _hue = hue;
+        if (white)
+        {
+            _accent = Color.Parse("#8FB0CF");
+            _numberInk = Color.Parse("#6A7684");
+            _shell = ShellWhite;
+            return;
+        }
         _accent = new HslColor(1, hue, 0.75, 0.6).ToRgb();
         _numberInk = new HslColor(1, hue, 0.45, 0.42).ToRgb();
         _shell = Vertical(

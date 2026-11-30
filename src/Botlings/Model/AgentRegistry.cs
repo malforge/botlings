@@ -31,7 +31,8 @@ public sealed class AgentRegistry
         foreach (var mapping in config.Mappings)
         {
             var key = KeyFor(Host, mapping.Name);
-            _agents[key] = new AgentSnapshot(key, mapping.Name, Host, AgentState.Offline, null, DateTimeOffset.Now, false, false, mapping.Hue, mapping.Number);
+            _agents[key] = new AgentSnapshot(key, mapping.Name, Host, AgentState.Offline, null, DateTimeOffset.Now, false, false, mapping.Hue, mapping.Number,
+                White: mapping.White);
         }
         Restore();
         _save = new Timer(_ => Save());
@@ -58,14 +59,20 @@ public sealed class AgentRegistry
                     {
                         var key = KeyFor(saved.Host, saved.Name);
                         _agents[key] = new AgentSnapshot(key, saved.Name, saved.Host, AgentState.Offline, null, saved.Since,
-                            false, Remote: true, saved.Hue, saved.Number, SessionUrl: SessionUrl.IsValid(saved.SessionUrl) ? saved.SessionUrl : null);
+                            false, Remote: true, saved.Hue, saved.Number, SessionUrl: SessionUrl.IsValid(saved.SessionUrl) ? saved.SessionUrl : null,
+                            White: saved.White);
                     }
                     continue;
                 }
                 if (saved.Remote)
                     continue;
                 var mapping = _config.Mappings.FirstOrDefault(m => m.Name == saved.Name);
-                _agents[saved.Key] = saved with { Hue = mapping?.Hue ?? saved.Hue ?? FreeHue(), Number = mapping?.Number ?? saved.Number };
+                _agents[saved.Key] = saved with
+                {
+                    Hue = mapping?.Hue ?? saved.Hue ?? FreeHue(),
+                    Number = mapping?.Number ?? saved.Number,
+                    White = mapping?.White ?? saved.White,
+                };
             }
         }
         catch (Exception e) when (e is IOException or JsonException)
@@ -268,7 +275,16 @@ public sealed class AgentRegistry
     {
         var name = NameFor(workingDirectory);
         _config.SetHue(name, workingDirectory.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? name, hue);
-        return Update(workingDirectory, current => current with { Hue = hue });
+        return Update(workingDirectory, current => current with { Hue = hue, White = false });
+    }
+
+    /// <summary>Makes the agent in <paramref name="workingDirectory"/> white, kept in the config.</summary>
+    public AgentSnapshot SetWhite(string workingDirectory)
+    {
+        var name = NameFor(workingDirectory);
+        var hue = All().FirstOrDefault(a => !a.Remote && a.Name == name)?.Hue ?? FreeHue();
+        _config.SetWhite(name, workingDirectory.Split(['/', '\\'],StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? name, hue);
+        return Update(workingDirectory, current => current with { White = true });
     }
 
     /// <summary>Stores a snapshot received from a peer. Peers never overwrite this machine's own agents.</summary>
@@ -290,7 +306,8 @@ public sealed class AgentRegistry
     AgentSnapshot NewSnapshot(string key, string name)
     {
         var mapping = _config.Mappings.FirstOrDefault(m => m.Name == name);
-        return new AgentSnapshot(key, name, Host, AgentState.Offline, null, DateTimeOffset.Now, false, false, mapping?.Hue ?? FreeHue(), mapping?.Number);
+        return new AgentSnapshot(key, name, Host, AgentState.Offline, null, DateTimeOffset.Now, false, false, mapping?.Hue ?? FreeHue(), mapping?.Number,
+            White: mapping?.White ?? false);
     }
 
     /// <summary>The hue farthest from every hue already in use, so an unconfigured agent never looks like a configured one.</summary>
