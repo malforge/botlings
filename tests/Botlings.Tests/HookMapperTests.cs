@@ -41,6 +41,24 @@ public class HookMapperTests
         Assert.Null(Apply(Agent(AgentState.Thinking), "PostToolUse", "Bash"));
     }
 
+    [Fact]
+    public void A_tool_finishing_after_a_permission_prompt_means_it_was_granted_and_work_goes_on()
+    {
+        var asked = Agent(AgentState.NeedsYou, detail: "Claude needs your permission to use Bash");
+
+        var next = Apply(asked, "PostToolUse", "Bash")!;
+
+        Assert.Equal(AgentState.Thinking, next.State);
+        Assert.Null(next.Detail);
+    }
+
+    [Fact]
+    public void A_tool_finishing_leaves_a_declared_call_for_the_user_and_an_open_question_alone()
+    {
+        Assert.Null(Apply(Agent(AgentState.NeedsYou, declared: true, detail: "sign in"), "PostToolUse", "Bash"));
+        Assert.Null(Apply(Agent(AgentState.NeedsYou, detail: "question"), "PostToolUse", "Bash"));
+    }
+
     [Theory]
     [InlineData("mcp__botlings__set_state")]
     [InlineData("mcp__botheads__set_state")]

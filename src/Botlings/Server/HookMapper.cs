@@ -13,6 +13,9 @@ public static class HookMapper
 
     public static bool IsOwnTool(string toolName) => OwnToolPrefixes.Any(p => toolName.StartsWith(p, StringComparison.Ordinal));
 
+    /// <summary>The detail a botling shows while a question prompt waits on the user.</summary>
+    const string QuestionDetail = "question";
+
     static readonly HashSet<string> AskingTools = new(StringComparer.Ordinal) { "AskUserQuestion", "ExitPlanMode" };
 
     public static AgentSnapshot? Apply(AgentSnapshot current, string hookEvent, string? toolName, string? notificationType, string? message)
@@ -29,11 +32,17 @@ public static class HookMapper
                 if (toolName is null || IsOwnTool(toolName))
                     return null;
                 if (AskingTools.Contains(toolName))
-                    return current with { State = AgentState.NeedsYou, Detail = "question", Declared = false };
+                    return current with { State = AgentState.NeedsYou, Detail = QuestionDetail, Declared = false };
                 return Thinking(current);
 
             case "PostToolUse":
-                return toolName is not null && AskingTools.Contains(toolName) ? Thinking(current) : null;
+                if (toolName is null || IsOwnTool(toolName))
+                    return null;
+                if (AskingTools.Contains(toolName))
+                    return Thinking(current);
+                // No hook marks a permission being granted; the tool finishing is the first sign of it. A call for the
+                // user the agent declared itself, or an open question, still stands.
+                return current is { State: AgentState.NeedsYou, Declared: false } && current.Detail != QuestionDetail ? Thinking(current) : null;
 
             case "Notification":
                 // The idle reminder repeats what Stop already said; a permission prompt is new information.
