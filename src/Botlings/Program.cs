@@ -29,7 +29,7 @@ class Program
         }
         finally
         {
-            server.StopAsync().GetAwaiter().GetResult();
+            ServerHost.Stop(server);
         }
     }
 

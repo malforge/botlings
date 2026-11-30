@@ -17,6 +17,12 @@ namespace Botlings.Server;
 /// </summary>
 public static class ServerHost
 {
+    /// <summary>
+    /// Stops the server and waits for it, from any thread. The stop runs on the thread pool: ASP.NET Core resumes on
+    /// the caller's synchronization context, and the UI thread's has stopped running work once the app quits.
+    /// </summary>
+    public static void Stop(WebApplication app) => Task.Run(() => app.StopAsync()).GetAwaiter().GetResult();
+
     public static async Task<WebApplication> StartAsync(BotlingsConfig config, AgentRegistry registry)
     {
         var peering = config.Token.Length > 0;
