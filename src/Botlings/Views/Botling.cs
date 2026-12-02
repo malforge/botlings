@@ -46,6 +46,7 @@ public sealed class Botling : Control
         Width = W;
         Height = H;
         Cursor = new Cursor(StandardCursorType.Hand);
+        SyncDrones(agent.Drones, Now);
         UpdateTip();
     }
 
@@ -57,6 +58,7 @@ public sealed class Botling : Control
             if ((value.Hue is { } hue && hue != _agent.Hue) || value.White != _agent.White)
                 Tint(value.Hue ?? _hue, value.White);
             _agent = value;
+            SyncDrones(value.Drones, Now);
             UpdateTip();
             InvalidateVisual();
         }
@@ -67,10 +69,10 @@ public sealed class Botling : Control
 
     /// <summary>Keeps drawing a moment past an emote's end so the face settles back.</summary>
     public bool Animated =>
-        (!PoweredDown(_agent.State) && !_agent.Silent) || _agent.EmoteUntil > DateTimeOffset.Now.AddSeconds(-1) || _reaction.Active(Now);
+        (!PoweredDown(_agent.State) && !_agent.Silent) || _agent.EmoteUntil > DateTimeOffset.Now.AddSeconds(-1) || _reaction.Active(Now) || _drones.Count > 0;
 
     /// <summary>Sleeping without an emote: animates only when another botling is moving and the window redraws anyway.</summary>
-    public bool Dozing => _agent.State == AgentState.Sleeping && !_agent.Emoting && !_reaction.Active(Now);
+    public bool Dozing => _agent.State == AgentState.Sleeping && !_agent.Emoting && !_reaction.Active(Now) && _drones.Count == 0;
 
     /// <summary>Set by the window when nothing else moves: a dozing botling then holds still with a single Z.</summary>
     public bool LowPower { get; set; }
@@ -163,6 +165,9 @@ public sealed class Botling : Control
 
         if (!Bare)
             DrawShadow(ctx, hover);
+        var drones = Bare ? new List<DronePlace>() : PlaceDrones(now, hover);
+        foreach (var drone in drones.Where(d => d.Depth < 0))
+            DrawDrone(ctx, drone, now);
 
         // Squash and stretch about the bottom of the head, keeping its volume.
         var stretch = _reaction.Stretch(now);
@@ -176,6 +181,8 @@ public sealed class Botling : Control
             if (Outfit is { } outfit)
                 DrawOutfit(ctx, outfit, state);
         }
+        foreach (var drone in drones.Where(d => d.Depth >= 0))
+            DrawDrone(ctx, drone, now);
 
         if (Bare)
             return;
@@ -183,6 +190,89 @@ public sealed class Botling : Control
         var detail = _agent.Silent && emote is null ? "silent?" : _agent.Detail ?? Badge(state);
         if (detail is not null)
             DrawDetail(ctx, detail, 102, new SolidColorBrush(StateColor(state)));
+    }
+
+    /// <summary>One subagent's drone: when it left the dock, and when it set off back, if it has.</summary>
+    sealed class Drone(double born, double slot)
+    {
+        public double Born { get; } = born;
+        public double? Leaving { get; set; }
+        public double Slot { get; set; } = slot;
+        public int Seed { get; } = Random.Shared.Next(1000);
+    }
+
+    readonly record struct DronePlace(Point At, double Depth, double Scale, int Seed);
+
+    const int MostDrones = 8;
+    const double DroneFlight = 0.9, DroneSpin = 1.4, DroneSize = 1.7, WaistY = 60, OrbitX = 40, OrbitY = 8;
+    readonly List<Drone> _drones = [];
+    double _dronesDrawn;
+
+    /// <summary>
+    /// Launches a drone from the dock on the botling's back for each new subagent, and sends the latest ones home when
+    /// their subagents finish.
+    /// </summary>
+    void SyncDrones(int count, double now)
+    {
+        count = Math.Clamp(count, 0, MostDrones);
+        var flying = _drones.Where(d => d.Leaving is null).ToList();
+        for (var i = flying.Count; i < count; i++)
+            _drones.Add(new Drone(now, i * Math.Tau / count));
+        for (var i = flying.Count; i > count; i--)
+            flying[i - 1].Leaving = now;
+    }
+
+    /// <summary>
+    /// Where each drone is this frame. Flying ones share the orbit round the waist evenly, easing apart as others join or
+    /// leave; one launching or returning travels between the orbit and the dock behind the botling.
+    /// </summary>
+    List<DronePlace> PlaceDrones(double now, double hover)
+    {
+        _drones.RemoveAll(d => d.Leaving is { } left && now - left >= DroneFlight);
+        var dt = Math.Clamp(now - _dronesDrawn, 0, 0.1);
+        _dronesDrawn = now;
+        var flying = _drones.Where(d => d.Leaving is null).ToList();
+        for (var i = 0; i < flying.Count; i++)
+        {
+            var target = i * Math.Tau / flying.Count;
+            flying[i].Slot += (target - flying[i].Slot) * Math.Min(1, dt * 2.5);
+        }
+
+        var dock = new Point(Cx, WaistY - 10 + hover);
+        var places = new List<DronePlace>(_drones.Count);
+        foreach (var drone in _drones)
+        {
+            var angle = now * DroneSpin + drone.Slot;
+            var depth = Math.Sin(angle);
+            var orbit = new Point(Cx + OrbitX * Math.Cos(angle), WaistY + hover + OrbitY * depth);
+            var progress = drone.Leaving is { } left ? 1 - (now - left) / DroneFlight : (now - drone.Born) / DroneFlight;
+            var e = EaseInOut(Math.Clamp(progress, 0, 1));
+            var at = new Point(dock.X + (orbit.X - dock.X) * e, dock.Y + (orbit.Y - dock.Y) * e);
+            // It leaves and enters the dock behind the botling, coming round to the front only once well clear.
+            var shownDepth = e < 1 ? -1 + (depth + 1) * e * e : depth;
+            places.Add(new DronePlace(at, shownDepth, DroneSize * (0.4 + 0.6 * e) * (1 + 0.12 * shownDepth), drone.Seed));
+        }
+        return places;
+    }
+
+    static double EaseInOut(double x) => x < 0.5 ? 2 * x * x : 1 - Math.Pow(-2 * x + 2, 2) / 2;
+
+    static readonly IBrush RotorBlur = new SolidColorBrush(Color.FromArgb(0x70, 0xE8, 0xEE, 0xF4));
+    static readonly IPen DroneArm = new Pen(new SolidColorBrush(Color.Parse("#5C6670")), 1);
+
+    /// <summary>A little quadcopter in the botling's own shell and light, dimmer when it passes behind.</summary>
+    void DrawDrone(DrawingContext ctx, DronePlace drone, double now)
+    {
+        var bob = Math.Sin(now * 6 + drone.Seed) * 0.6;
+        using var _ = ctx.PushTransform(Matrix.CreateScale(drone.Scale, drone.Scale) * Matrix.CreateTranslation(drone.At.X, drone.At.Y + bob));
+        using var __ = ctx.PushOpacity(drone.Depth < 0 ? 0.55 + 0.45 * (1 + drone.Depth) : 1);
+        ctx.DrawLine(DroneArm, new Point(-5.5, -2), new Point(5.5, -2));
+        var flicker = 0.75 + 0.25 * Math.Sin(now * 40 + drone.Seed);
+        ctx.DrawEllipse(RotorBlur, null, new Point(-5.5, -2.6), 3.4 * flicker, 0.9);
+        ctx.DrawEllipse(RotorBlur, null, new Point(5.5, -2.6), 3.4 * (1.75 - flicker), 0.9);
+        ctx.DrawEllipse(_shell, ShellEdge, new Point(0, 0), 4, 2.6);
+        var blink = (now * 1.5 + drone.Seed / 1000.0) % 1 < 0.75;
+        ctx.DrawEllipse(new SolidColorBrush(blink ? _accent : Color.FromArgb(0x60, _accent.R, _accent.G, _accent.B)), null, new Point(0, 0.5), 1.1, 1.1);
     }
 
     /// <summary>Where the face turns to look at the pointer, a few units at most, as far as the botling has noticed it.</summary>

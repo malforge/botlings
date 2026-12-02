@@ -47,6 +47,36 @@ public class ServerHostTests
         }
     }
 
+    [Fact]
+    public async Task A_subagents_tool_call_leaves_its_finished_session_free_but_alive()
+    {
+        var config = new BotlingsConfig { Port = FreePort() };
+        var registry = new AgentRegistry(config);
+        var app = await ServerHost.StartAsync(config, registry);
+        try
+        {
+            using var http = new HttpClient();
+            async Task Hook(string json)
+            {
+                var response = await http.PostAsync($"http://127.0.0.1:{config.Port}/hook", new StringContent(json, Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
+                response.EnsureSuccessStatusCode();
+            }
+            const string Session = """ "cwd":"C:/Code/Webshop2","transcript_path":"C:/t/e8cd1714.jsonl" """;
+            await Hook($$"""{{{Session}},"hook_event_name":"Stop"}""");
+            var stopped = registry.All().Single().LastHook;
+
+            await Hook($$"""{{{Session}},"hook_event_name":"PreToolUse","tool_name":"Bash","agent_id":"af44e6d6796280fe7","agent_type":"general-purpose"}""");
+
+            var agent = registry.All().Single();
+            Assert.Equal(AgentState.Done, agent.State);
+            Assert.True(agent.LastHook >= stopped);
+        }
+        finally
+        {
+            await app.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
     [Theory]
     [InlineData(false, false, true)]
     [InlineData(false, true, true)]

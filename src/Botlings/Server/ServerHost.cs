@@ -68,12 +68,14 @@ public static class ServerHost
                     return Results.BadRequest();
 
                 var transcript = Str(root, "transcript_path");
+                var agentId = Str(root, "agent_id");
                 if (hookEvent == "PreToolUse" && Str(root, "tool_name") is { } tool && HookMapper.IsOwnTool(tool) && transcript is not null)
                     registry.NoteOwnTool(cwd, transcript);
                 registry.Update(cwd, transcript, current =>
                 {
                     var next = HookMapper.Apply(
-                        current, hookEvent, Str(root, "tool_name"), Str(root, "notification_type"), Str(root, "message")) ?? current;
+                        current, hookEvent, Str(root, "tool_name"), Str(root, "notification_type"), Str(root, "message"), agentId) ?? current;
+                    next = HookMapper.Track(next, hookEvent, agentId, DateTimeOffset.Now);
                     return AgentRegistry.WithTranscript(next, transcript) with { LastHook = DateTimeOffset.Now, Silent = false };
                 });
                 return Results.NoContent();

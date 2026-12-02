@@ -26,7 +26,13 @@ public sealed record AgentSnapshot(
     bool Silent = false,
     bool Asleep = false,
     bool White = false,
-    string? DesktopSession = null)
+    string? DesktopSession = null,
+    int Drones = 0,
+    IReadOnlyDictionary<string, DateTimeOffset>? Subagents = null)
 {
     public bool Emoting => Emote is not null && EmoteUntil > DateTimeOffset.Now;
+
+    /// <summary>This agent running exactly these subagents, each last heard from at its time.</summary>
+    public AgentSnapshot WithSubagents(IReadOnlyDictionary<string, DateTimeOffset> subagents) =>
+        this with { Subagents = subagents.Count == 0 ? null : subagents, Drones = subagents.Count };
 }

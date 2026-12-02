@@ -133,6 +133,15 @@ public sealed class AgentRegistry
                 .Select(a => a with { Silent = true })];
             foreach (var a in silenced)
                 _agents[a.Key] = a;
+
+            // A subagent that died without a word would orbit for ever.
+            var docked = _agents.Values
+                .Where(a => !a.Remote && a.Subagents is { } s && s.Values.Any(seen => now - seen > SilenceLimit))
+                .Select(a => a.WithSubagents(a.Subagents!.Where(s => now - s.Value <= SilenceLimit).ToDictionary(StringComparer.Ordinal)))
+                .ToList();
+            silenced.AddRange(docked);
+            foreach (var a in silenced)
+                _agents[a.Key] = a;
         }
         foreach (var a in silenced)
             Changed?.Invoke(a);

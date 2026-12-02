@@ -12,6 +12,7 @@ public static class PeerInput
     const int MaxName = 32;
     const int MaxHost = 64;
     public const int MaxSnapshots = 64;
+    public const int MaxDrones = 8;
     public const long MaxBodyBytes = 256 * 1024;
     static readonly TimeSpan LongestEmote = TimeSpan.FromSeconds(30);
 
@@ -34,11 +35,12 @@ public static class PeerInput
             Number: s.Number is >= 0 and < 100 ? s.Number : null,
             Emote: emote, EmoteUntil: until,
             SessionUrl: SessionUrl.IsValid(s.SessionUrl) ? s.SessionUrl : null,
-            Silent: s.Silent, Asleep: s.Asleep, White: s.White);
+            Silent: s.Silent, Asleep: s.Asleep, White: s.White,
+            Drones: Math.Clamp(s.Drones, 0, MaxDrones));
     }
 
     /// <summary>What this machine sends: its botlings, without local file paths, bookkeeping or links only this machine can open.</summary>
-    public static AgentSnapshot Outgoing(AgentSnapshot s) => s with { TranscriptPath = null, LastHook = null, DesktopSession = null };
+    public static AgentSnapshot Outgoing(AgentSnapshot s) => s with { TranscriptPath = null, LastHook = null, DesktopSession = null, Subagents = null };
 
     static string? Clip(string? text, int max)
     {

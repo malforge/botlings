@@ -18,8 +18,15 @@ public static class HookMapper
 
     static readonly HashSet<string> AskingTools = new(StringComparer.Ordinal) { "AskUserQuestion", "ExitPlanMode" };
 
-    public static AgentSnapshot? Apply(AgentSnapshot current, string hookEvent, string? toolName, string? notificationType, string? message)
+    /// <param name="agentId">
+    /// Set when the hook fires inside a subagent, whose hooks name its session's transcript. Its tool calls say nothing
+    /// about the session itself: a background subagent works while the session waits for the user, and a foreground one
+    /// runs inside the session's own open tool call. Only its call for the user's permission is news.
+    /// </param>
+    public static AgentSnapshot? Apply(AgentSnapshot current, string hookEvent, string? toolName, string? notificationType, string? message, string? agentId = null)
     {
+        if (agentId is not null && hookEvent != "Notification")
+            return null;
         switch (hookEvent)
         {
             case "SessionStart":
@@ -63,6 +70,29 @@ public static class HookMapper
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// Keeps count of the subagents a session runs, each a drone around its botling: from its launch, or failing that
+    /// its first hook, until it stops or the session ends. Each hook from one marks it alive.
+    /// </summary>
+    public static AgentSnapshot Track(AgentSnapshot current, string hookEvent, string? agentId, DateTimeOffset now)
+    {
+        if (hookEvent == "SessionEnd")
+            return current.Subagents is null ? current : current.WithSubagents(new Dictionary<string, DateTimeOffset>());
+        if (agentId is null)
+            return current;
+        var subagents = new Dictionary<string, DateTimeOffset>(current.Subagents ?? new Dictionary<string, DateTimeOffset>(), StringComparer.Ordinal);
+        if (hookEvent == "SubagentStop")
+        {
+            if (!subagents.Remove(agentId))
+                return current;
+        }
+        else
+        {
+            subagents[agentId] = now;
+        }
+        return current.WithSubagents(subagents);
     }
 
     static AgentSnapshot Thinking(AgentSnapshot current) =>

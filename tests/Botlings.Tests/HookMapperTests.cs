@@ -9,8 +9,26 @@ public class HookMapperTests
     static AgentSnapshot Agent(AgentState state, bool declared = false, string? detail = null) =>
         new("Desk/Ida", "Ida", "Desk", state, detail, DateTimeOffset.Now, declared, false);
 
-    static AgentSnapshot? Apply(AgentSnapshot current, string hook, string? tool = null, string? type = null, string? message = null) =>
-        HookMapper.Apply(current, hook, tool, type, message);
+    static AgentSnapshot? Apply(AgentSnapshot current, string hook, string? tool = null, string? type = null, string? message = null, string? agentId = null) =>
+        HookMapper.Apply(current, hook, tool, type, message, agentId);
+
+    [Theory]
+    [InlineData(AgentState.Done, "PreToolUse")]
+    [InlineData(AgentState.Done, "PostToolUse")]
+    [InlineData(AgentState.WaitingAgent, "PreToolUse")]
+    [InlineData(AgentState.NeedsYou, "PostToolUse")]
+    public void A_subagent_at_work_leaves_its_session_as_it_is(AgentState state, string hook)
+    {
+        Assert.Null(Apply(Agent(state), hook, "Bash", agentId: "a8087c0138aeea2af"));
+    }
+
+    [Fact]
+    public void A_subagent_waiting_on_a_permission_needs_the_user()
+    {
+        var next = Apply(Agent(AgentState.Done), "Notification", type: "permission_prompt", message: "Claude needs your permission to use Bash", agentId: "a8087c0138aeea2af");
+
+        Assert.Equal(AgentState.NeedsYou, next!.State);
+    }
 
     [Fact]
     public void Prompt_starts_thinking_and_clears_a_declared_wait()
