@@ -24,6 +24,35 @@ public class SessionDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public void A_remote_control_session_is_found_by_its_own_status_record()
+    {
+        Write(
+            $$"""{"type":"system","subtype":"bridge_status","content":"/remote-control is active","url":"{{Other}}"}""",
+            $$$"""{"type":"attachment","attachment":{"type":"remote_session_change","url":"{{{Own}}}"}}""");
+
+        Assert.Equal(Own, SessionUrlFinder.Find(_transcript));
+    }
+
+    [Fact]
+    public void The_status_record_outranks_quoted_attribution_lines()
+    {
+        Write(
+            $"Claude-Session: {Other}", $"Claude-Session: {Other}",
+            $$"""{"type":"system","subtype":"bridge_status","url":"{{Own}}"}""");
+
+        Assert.Equal(Own, SessionUrlFinder.Find(_transcript));
+    }
+
+    [Fact]
+    public void A_message_that_merely_quotes_a_status_record_is_not_one()
+    {
+        var quoted = $$"""{"type":"system","subtype":"bridge_status","url":"{{Other}}"}""".Replace("\"", "\\\"");
+        Write($$$"""{"type":"user","message":{"content":"{{{quoted}}}"}}""", $"Claude-Session: {Own}");
+
+        Assert.Equal(Own, SessionUrlFinder.Find(_transcript));
+    }
+
+    [Fact]
     public void A_url_with_more_after_the_id_is_not_taken()
     {
         Write("Claude-Session: https://claude.ai/code/session_01Abc/../new");

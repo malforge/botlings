@@ -25,7 +25,7 @@ public static class PeerInput
             return null;
 
         var now = DateTimeOffset.Now;
-        var emote = s.Emote is { } e && BotlingsTools.Emotes.Contains(e) ? e : null;
+        var emote = s.Emote is { } e && (BotlingsTools.Emotes.Contains(e) || e == HookMapper.Glitch) ? e : null;
         DateTimeOffset? until = emote is null ? null : s.EmoteUntil is { } u && u < now + LongestEmote ? u : now + LongestEmote;
 
         return new AgentSnapshot(
@@ -40,7 +40,7 @@ public static class PeerInput
     }
 
     /// <summary>What this machine sends: its botlings, without local file paths, bookkeeping or links only this machine can open.</summary>
-    public static AgentSnapshot Outgoing(AgentSnapshot s) => s with { TranscriptPath = null, LastHook = null, DesktopSession = null, Subagents = null };
+    public static AgentSnapshot Outgoing(AgentSnapshot s) => s with { TranscriptPath = null, LastHook = null, DesktopSession = null, Subagents = null, ClearedAt = null };
 
     static string? Clip(string? text, int max)
     {

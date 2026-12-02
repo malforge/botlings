@@ -285,6 +285,7 @@ public sealed class AgentRegistry
     /// </summary>
     static bool Vacant(AgentSnapshot agent, DateTimeOffset now) =>
         agent.TranscriptPath is null
+        || agent.ClearedAt is not null
         || agent.State == AgentState.Offline
         || agent.Silent
         || (agent.State != AgentState.NeedsYou && (agent.LastHook is null || now - LastSignOfLife(agent) > SilenceLimit));
@@ -371,6 +372,7 @@ public sealed class AgentRegistry
                 TranscriptPath = transcript,
                 SessionUrl = agent.TranscriptPath is null ? agent.SessionUrl : null,
                 DesktopSession = agent.TranscriptPath is null ? agent.DesktopSession : null,
+                ClearedAt = null,
             };
 
     readonly Dictionary<string, long> _scanned = new(StringComparer.OrdinalIgnoreCase);
@@ -461,6 +463,35 @@ public sealed class AgentRegistry
             if (next.State != current.State)
                 next = next with { Since = DateTimeOffset.Now };
             _agents[current.Key] = next;
+        }
+        Changed?.Invoke(next);
+        return next;
+    }
+
+    /// <summary>How long a cleared botling waits for the fresh session to take it over.</summary>
+    static readonly TimeSpan ClearHandover = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Hands the botling whose session was cleared moments ago in this folder to the fresh session writing
+    /// <paramref name="transcript"/>, so it carries on under the same name; null when there is none.
+    /// </summary>
+    public AgentSnapshot? TakeCleared(string workingDirectory, string transcript, Func<AgentSnapshot, AgentSnapshot?> change)
+    {
+        var baseName = NameFor(workingDirectory);
+        var now = DateTimeOffset.Now;
+        AgentSnapshot? next;
+        lock (_gate)
+        {
+            if (_agents.Values
+                    .Where(a => !a.Remote && InFamily(a.Name, baseName) && a.ClearedAt is { } at && now - at <= ClearHandover)
+                    .OrderByDescending(a => a.ClearedAt)
+                    .FirstOrDefault() is not { } cleared)
+                return null;
+            var handed = cleared with { TranscriptPath = transcript, ClearedAt = null };
+            next = change(handed) ?? handed;
+            if (next.State != cleared.State)
+                next = next with { Since = now };
+            _agents[cleared.Key] = next;
         }
         Changed?.Invoke(next);
         return next;

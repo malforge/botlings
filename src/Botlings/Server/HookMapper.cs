@@ -11,6 +11,10 @@ public static class HookMapper
     /// </summary>
     static readonly string[] OwnToolPrefixes = ["mcp__botlings__", "mcp__botheads__"];
 
+    public const string Glitch = AgentSnapshot.Glitch;
+
+    static readonly TimeSpan GlitchLength = TimeSpan.FromSeconds(1.6);
+
     public static bool IsOwnTool(string toolName) => OwnToolPrefixes.Any(p => toolName.StartsWith(p, StringComparison.Ordinal));
 
     /// <summary>The detail a botling shows while a question prompt waits on the user.</summary>
@@ -23,7 +27,7 @@ public static class HookMapper
     /// about the session itself: a background subagent works while the session waits for the user, and a foreground one
     /// runs inside the session's own open tool call. Only its call for the user's permission is news.
     /// </param>
-    public static AgentSnapshot? Apply(AgentSnapshot current, string hookEvent, string? toolName, string? notificationType, string? message, string? agentId = null)
+    public static AgentSnapshot? Apply(AgentSnapshot current, string hookEvent, string? toolName, string? notificationType, string? message, string? agentId = null, string? reason = null)
     {
         if (agentId is not null && hookEvent != "Notification")
             return null;
@@ -63,6 +67,14 @@ public static class HookMapper
                 return current.Declared || current.State == AgentState.NeedsYou
                     ? null
                     : current with { State = AgentState.Done, Detail = null };
+
+            case "SessionEnd" when reason == "clear":
+                // /clear wipes the memory but not the session: the face glitches, and the fresh session carries on here.
+                return current with
+                {
+                    State = AgentState.Idle, Detail = null, Declared = false, Asleep = false, SessionUrl = null, DesktopSession = null,
+                    Emote = Glitch, EmoteUntil = DateTimeOffset.Now + GlitchLength, ClearedAt = DateTimeOffset.Now,
+                };
 
             case "SessionEnd":
                 return current with { State = AgentState.Offline, Detail = null, Declared = false, SessionUrl = null, DesktopSession = null, Asleep = false };

@@ -74,13 +74,17 @@ public static class ServerHost
                 AgentSnapshot Change(AgentSnapshot current)
                 {
                     var next = HookMapper.Apply(
-                        current, hookEvent, Str(root, "tool_name"), Str(root, "notification_type"), Str(root, "message"), agentId) ?? current;
+                        current, hookEvent, Str(root, "tool_name"), Str(root, "notification_type"), Str(root, "message"), agentId, Str(root, "reason")) ?? current;
                     next = HookMapper.Track(next, hookEvent, agentId, DateTimeOffset.Now);
                     return AgentRegistry.WithTranscript(next, transcript) with { LastHook = DateTimeOffset.Now, Silent = false };
                 }
                 // A session first shows itself by doing something; its start and end only update a botling it already has.
+                // After /clear the fresh session starts under a new transcript and takes over the botling just cleared.
                 if (transcript is not null && hookEvent is "SessionStart" or "SessionEnd")
-                    registry.UpdateShown(transcript, Change);
+                {
+                    if (registry.UpdateShown(transcript, Change) is null && hookEvent == "SessionStart" && Str(root, "source") == "clear")
+                        registry.TakeCleared(cwd, transcript, Change);
+                }
                 else
                     registry.Update(cwd, transcript, Change);
                 return Results.NoContent();

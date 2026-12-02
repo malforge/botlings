@@ -328,7 +328,9 @@ public sealed class Botling : Control
         DrawVisorSheen(ctx);
         using (ctx.PushTransform(Matrix.CreateTranslation(gaze)))
         {
-            if (emote is not null)
+            if (emote == AgentSnapshot.Glitch)
+                DrawGlitch(ctx);
+            else if (emote is not null)
                 Emotes.Draw(ctx, emote, new Point(Cx, EyeY), EyeDx, new Point(Cx, MouthY), t);
             else if (state == AgentState.Sleeping)
                 DrawSleeping(ctx, t, peek: near > 0.5);
@@ -345,6 +347,46 @@ public sealed class Botling : Control
         }
         if (emote is null && state == AgentState.Sleeping)
             DrawSleepZs(ctx, t, LowPower);
+    }
+
+    static readonly Color GlitchRed = Color.Parse("#FF3B5C"), GlitchCyan = Color.Parse("#2EF2FF");
+    static readonly Geometry VisorShape = new EllipseGeometry(new Rect(Cx - 23.5, VisorY - 16.5, 47, 33));
+
+    /// <summary>
+    /// A memory wiped: the face splits into red and cyan copies, torn bars cross the visor and the picture jumps, a new
+    /// tear about fifteen times a second.
+    /// </summary>
+    void DrawGlitch(DrawingContext ctx)
+    {
+        var tear = new Random((int)(Environment.TickCount64 / 66) * 31 + _hue);
+        using var _ = ctx.PushGeometryClip(VisorShape);
+        if (tear.NextDouble() < 0.12)
+        {
+            // Now and then the signal drops out altogether.
+            ctx.DrawGeometry(Visor, null, VisorShape);
+            return;
+        }
+        var jump = new Vector((tear.NextDouble() - 0.5) * 5, (tear.NextDouble() - 0.5) * 2);
+        foreach (var (colour, shift) in new[] { (GlitchRed, -1.8), (GlitchCyan, 1.8), (Colors.White, 0.0) })
+        {
+            var brush = new SolidColorBrush(colour, colour == Colors.White ? 0.85 : 0.6);
+            foreach (var side in new[] { -1, 1 })
+            {
+                var eye = new Point(Cx + side * EyeDx, EyeY) + jump + new Vector(shift, 0);
+                ctx.DrawRectangle(brush, null, new Rect(eye.X - 4.5, eye.Y - 2.5, 9, 5));
+            }
+            ctx.DrawRectangle(brush, null, new Rect(Cx - 6 + jump.X + shift, MouthY - 1 + jump.Y, 12, 2));
+        }
+        for (var i = 0; i < 4; i++)
+        {
+            var y = VisorY - 16 + tear.NextDouble() * 32;
+            var colour = tear.Next(3) switch { 0 => GlitchRed, 1 => GlitchCyan, _ => Colors.White };
+            ctx.DrawRectangle(new SolidColorBrush(colour, 0.35 + tear.NextDouble() * 0.5), null,
+                new Rect(Cx - 24 + (tear.NextDouble() - 0.5) * 10, y, 48, 0.8 + tear.NextDouble() * 2.2));
+        }
+        for (var i = 0; i < 10; i++)
+            ctx.DrawRectangle(new SolidColorBrush(Colors.White, tear.NextDouble() * 0.6), null,
+                new Rect(Cx - 22 + tear.NextDouble() * 44, VisorY - 15 + tear.NextDouble() * 30, 1.5, 1.5));
     }
 
     static void DrawShadow(DrawingContext ctx, double hover)

@@ -28,8 +28,12 @@ public sealed record AgentSnapshot(
     bool White = false,
     string? DesktopSession = null,
     int Drones = 0,
-    IReadOnlyDictionary<string, DateTimeOffset>? Subagents = null)
+    IReadOnlyDictionary<string, DateTimeOffset>? Subagents = null,
+    DateTimeOffset? ClearedAt = null)
 {
+    /// <summary>The face a botling pulls for a moment when its session is cleared. Only a clear shows it; agents cannot.</summary>
+    public const string Glitch = "glitch";
+
     public bool Emoting => Emote is not null && EmoteUntil > DateTimeOffset.Now;
 
     /// <summary>This agent running exactly these subagents, each last heard from at its time.</summary>
