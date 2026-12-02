@@ -3,23 +3,29 @@ using System.Text.Json;
 
 namespace Botlings.Model;
 
-/// <summary>An outfit's layers, as validated file paths.</summary>
-public sealed record OutfitFiles(string Id, string Name, string? Author, double TintOpacity, string Overlay, string? Tint);
+/// <summary>One picture a subagent's drone can wear, with its optional colour mask.</summary>
+public sealed record DroneLayer(string Picture, string? Tint);
+
+/// <summary>An outfit's layers, as validated file paths, and how its drone pictures play.</summary>
+public sealed record OutfitFiles(string Id, string Name, string? Author, double TintOpacity, string Overlay, string? Tint,
+    IReadOnlyList<DroneLayer>? DroneLayers = null, int DroneFrames = 1, double DroneFps = 0)
+{
+    /// <summary>The drone pictures, taken in turn by a botling's subagents; empty when the outfit leaves the drones as they are.</summary>
+    public IReadOnlyList<DroneLayer> Drones => DroneLayers ?? [];
+}
 
 /// <summary>
-/// Reads an outfit folder: accessories drawn over the built-in botling, which keeps its own drawing and animation. An
-/// outfit is pictures only, under fixed names the app builds itself, so nothing in it can point outside the folder or
-/// make the app do anything: every layer must be a real PNG of bounded size, and links are refused.
+/// Reads an outfit folder: pictures drawn over the built-in botling and its drones, which keep their own drawing and
+/// motion. An outfit is pictures and a few numbers only, under fixed names the app builds itself, so nothing in it can
+/// point outside the folder or make the app do anything: every layer must be a real PNG of bounded size, and links are
+/// refused. The format is described for outfit makers in Outfits/README.md.
 /// </summary>
-/// <remarks>
-/// Layout: <c>outfit.json</c> (name, author, tintOpacity), <c>overlay.png</c> (required, drawn over the botling), and
-/// optionally <c>tint.png</c>, a mask of where the agent's colour goes on top of the overlay. Both cover the area above
-/// the botling's name, 104 by 84 units; 208 by 168 pixels is a good size.
-/// </remarks>
-public static class OutfitFolder
+public static partial class OutfitFolder
 {
     public const long MaxFileBytes = 2 * 1024 * 1024;
     public const int MaxSide = 1024;
+    public const int MostDronePictures = 8, MostDroneFrames = 32;
+    public const double FastestDroneFps = 30;
     const int MaxManifestBytes = 16 * 1024, MaxName = 32;
     static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -31,8 +37,20 @@ public static class OutfitFolder
         var manifest = Path.Combine(folder, "outfit.json");
         if (!IsPlainFile(manifest, MaxManifestBytes) || Png(folder, "overlay.png") is not { } overlay)
             return null;
-        var (name, author, tintOpacity) = ReadManifest(manifest);
-        return new OutfitFiles(id, name ?? Clean(id), author, tintOpacity, overlay, Png(folder, "tint.png"));
+        var m = ReadManifest(manifest);
+        return new OutfitFiles(id, m.Name ?? Clean(id), m.Author, m.TintOpacity, overlay, Png(folder, "tint.png"),
+            DroneLayers(folder), m.DroneFrames, m.DroneFps);
+    }
+
+    /// <summary><c>drone-1.png</c>, <c>drone-2.png</c> and on to the first gap, else <c>drone.png</c>; each with its <c>-tint</c> mask.</summary>
+    static List<DroneLayer> DroneLayers(string folder)
+    {
+        var layers = new List<DroneLayer>();
+        for (var i = 1; i <= MostDronePictures && Png(folder, $"drone-{i}.png") is { } picture; i++)
+            layers.Add(new DroneLayer(picture, Png(folder, $"drone-{i}-tint.png")));
+        if (layers.Count == 0 && Png(folder, "drone.png") is { } single)
+            layers.Add(new DroneLayer(single, Png(folder, "drone-tint.png")));
+        return layers;
     }
 
     /// <summary>Every outfit under the given roots, in order; a later root's outfit replaces an earlier one with the same folder name.</summary>
@@ -48,24 +66,30 @@ public static class OutfitFolder
         return [.. found.Values.OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase)];
     }
 
-    static (string? Name, string? Author, double TintOpacity) ReadManifest(string path)
+    sealed record Manifest(string? Name, string? Author, double TintOpacity, int DroneFrames, double DroneFps);
+
+    static Manifest ReadManifest(string path)
     {
+        var none = new Manifest(null, null, 0.6, 1, 0);
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return none;
             string? Text(string key) =>
-                root.ValueKind == JsonValueKind.Object && root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String
+                root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String
                     ? Clean(v.GetString()!) is { Length: > 0 } s ? s : null
                     : null;
-            var opacity = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("tintOpacity", out var o) && o.TryGetDouble(out var d)
-                ? Math.Clamp(d, 0, 1)
-                : 0.6;
-            return (Text("name"), Text("author"), opacity);
+            double? Number(string key) =>
+                root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d : null;
+            var frames = Number("droneFrames") is { } f && f >= 1 ? (int)Math.Min(f, MostDroneFrames) : 1;
+            var fps = Number("droneFps") is { } r && r > 0 ? Math.Min(r, FastestDroneFps) : 0;
+            return new Manifest(Text("name"), Text("author"), Math.Clamp(Number("tintOpacity") ?? 0.6, 0, 1), frames, fps);
         }
         catch (JsonException)
         {
-            return (null, null, 0.6);
+            return none;
         }
     }
 

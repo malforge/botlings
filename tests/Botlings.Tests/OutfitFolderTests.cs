@@ -47,6 +47,92 @@ public sealed class OutfitFolderTests : IDisposable
     }
 
     [Fact]
+    public void An_outfit_may_dress_the_drones_in_one_picture()
+    {
+        var dir = Outfit("santa");
+        Png(dir, "overlay.png");
+        Png(dir, "drone.png", 48, 52);
+        Png(dir, "drone-tint.png", 48, 52);
+
+        var outfit = OutfitFolder.Read(dir)!;
+
+        Assert.Equal([new DroneLayer(Path.Combine(dir, "drone.png"), Path.Combine(dir, "drone-tint.png"))], outfit.Drones);
+    }
+
+    [Fact]
+    public void Numbered_drone_pictures_are_taken_in_turn_and_stop_at_the_first_gap()
+    {
+        var dir = Outfit("baubles");
+        Png(dir, "overlay.png");
+        Png(dir, "drone.png");
+        Png(dir, "drone-1.png");
+        Png(dir, "drone-2.png");
+        Png(dir, "drone-2-tint.png");
+        Png(dir, "drone-4.png");
+
+        var outfit = OutfitFolder.Read(dir)!;
+
+        Assert.Equal(
+            [new DroneLayer(Path.Combine(dir, "drone-1.png"), null), new DroneLayer(Path.Combine(dir, "drone-2.png"), Path.Combine(dir, "drone-2-tint.png"))],
+            outfit.Drones);
+    }
+
+    [Fact]
+    public void Drone_pictures_may_be_strips_of_frames_played_at_a_rate()
+    {
+        var dir = Outfit("sparkle", """{"name":"Sparkle","droneFrames":16,"droneFps":8}""");
+        Png(dir, "overlay.png");
+        Png(dir, "drone.png", 768, 52);
+
+        var outfit = OutfitFolder.Read(dir)!;
+
+        Assert.Equal(16, outfit.DroneFrames);
+        Assert.Equal(8, outfit.DroneFps);
+    }
+
+    [Theory]
+    [InlineData("""{"name":"A"}""", 1, 0)]
+    [InlineData("""{"name":"A","droneFrames":0,"droneFps":-3}""", 1, 0)]
+    [InlineData("""{"name":"A","droneFrames":500,"droneFps":900}""", 32, 30)]
+    [InlineData("""{"name":"A","droneFrames":"8","droneFps":"8"}""", 1, 0)]
+    public void Frames_and_rate_stay_within_bounds(string manifest, int frames, double fps)
+    {
+        var dir = Outfit("bounds", manifest);
+        Png(dir, "overlay.png");
+
+        var outfit = OutfitFolder.Read(dir)!;
+
+        Assert.Equal(frames, outfit.DroneFrames);
+        Assert.Equal(fps, outfit.DroneFps);
+    }
+
+    [Fact]
+    public void A_tint_strength_that_is_not_a_number_falls_back_to_the_default()
+    {
+        var dir = Outfit("odd", """{"name":"Odd","tintOpacity":"0.5"}""");
+        Png(dir, "overlay.png");
+
+        Assert.Equal(0.6, OutfitFolder.Read(dir)!.TintOpacity);
+    }
+
+    [Fact]
+    public void An_outfit_without_a_drone_leaves_the_drones_as_they_are()
+    {
+        var plain = Outfit("hats");
+        Png(plain, "overlay.png");
+        var maskOnly = Outfit("mask");
+        Png(maskOnly, "overlay.png");
+        Png(maskOnly, "drone-tint.png");
+        var broken = Outfit("broken");
+        Png(broken, "overlay.png");
+        File.WriteAllText(Path.Combine(broken, "drone.png"), "not a picture");
+
+        Assert.Empty(OutfitFolder.Read(plain)!.Drones);
+        Assert.Empty(OutfitFolder.Read(maskOnly)!.Drones);
+        Assert.Empty(OutfitFolder.Read(broken)!.Drones);
+    }
+
+    [Fact]
     public void An_outfit_needs_a_manifest_and_an_overlay()
     {
         var noManifest = Outfit("a", manifest: null);

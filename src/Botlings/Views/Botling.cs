@@ -193,19 +193,21 @@ public sealed class Botling : Control
     }
 
     /// <summary>One subagent's drone: when it left the dock, and when it set off back, if it has.</summary>
-    sealed class Drone(double born, double slot)
+    sealed class Drone(double born, double slot, int number)
     {
         public double Born { get; } = born;
         public double? Leaving { get; set; }
         public double Slot { get; set; } = slot;
         public int Seed { get; } = Random.Shared.Next(1000);
+        public int Number { get; } = number;
     }
 
-    readonly record struct DronePlace(Point At, double Depth, double Scale, int Seed);
+    readonly record struct DronePlace(Point At, double Depth, double Scale, int Seed, int Number, double Heading);
 
     const int MostDrones = 8;
-    const double DroneFlight = 0.9, DroneSpin = 1.4, DroneSize = 1.7, WaistY = 60, OrbitX = 40, OrbitY = 8;
+    const double DroneFlight = 0.9, DroneSpin = 0.6, DroneSize = 1.8, WaistY = 60, OrbitX = 40, OrbitY = 8;
     readonly List<Drone> _drones = [];
+    int _launched;
     double _dronesDrawn;
 
     /// <summary>
@@ -217,7 +219,7 @@ public sealed class Botling : Control
         count = Math.Clamp(count, 0, MostDrones);
         var flying = _drones.Where(d => d.Leaving is null).ToList();
         for (var i = flying.Count; i < count; i++)
-            _drones.Add(new Drone(now, i * Math.Tau / count));
+            _drones.Add(new Drone(now, i * Math.Tau / count, _launched++));
         for (var i = flying.Count; i > count; i--)
             flying[i - 1].Leaving = now;
     }
@@ -250,29 +252,57 @@ public sealed class Botling : Control
             var at = new Point(dock.X + (orbit.X - dock.X) * e, dock.Y + (orbit.Y - dock.Y) * e);
             // It leaves and enters the dock behind the botling, coming round to the front only once well clear.
             var shownDepth = e < 1 ? -1 + (depth + 1) * e * e : depth;
-            places.Add(new DronePlace(at, shownDepth, DroneSize * (0.4 + 0.6 * e) * (1 + 0.12 * shownDepth), drone.Seed));
+            places.Add(new DronePlace(at, shownDepth, DroneSize * (0.4 + 0.6 * e) * (1 + 0.12 * shownDepth), drone.Seed, drone.Number, -Math.Sin(angle) * e));
         }
         return places;
     }
 
     static double EaseInOut(double x) => x < 0.5 ? 2 * x * x : 1 - Math.Pow(-2 * x + 2, 2) / 2;
 
-    static readonly IBrush RotorBlur = new SolidColorBrush(Color.FromArgb(0x70, 0xE8, 0xEE, 0xF4));
-    static readonly IPen DroneArm = new Pen(new SolidColorBrush(Color.Parse("#5C6670")), 1);
+    /// <summary>Where an outfit's own drone goes, centred on the drone and about the size of the drawn one.</summary>
+    const double OutfitDroneHeight = 11;
 
-    /// <summary>A little quadcopter in the botling's own shell and light, dimmer when it passes behind.</summary>
+    /// <summary>
+    /// The outfit's drone picture, one frame of its strip: the frames play at the outfit's rate, each drone starting at its
+    /// own point in them so a botling's drones never move in step.
+    /// </summary>
+    static void DrawOutfitDrone(DrawingContext ctx, Bitmap strip, OutfitFiles files, double now, int seed)
+    {
+        var frames = Math.Clamp(files.DroneFrames, 1, OutfitFolder.MostDroneFrames);
+        var frameWidth = strip.Size.Width / frames;
+        var frame = files.DroneFps > 0 ? (int)(now * files.DroneFps + seed) % frames : 0;
+        var width = OutfitDroneHeight * frameWidth / strip.Size.Height;
+        using (ctx.PushRenderOptions(Smooth))
+            ctx.DrawImage(strip, new Rect(frame * frameWidth, 0, frameWidth, strip.Size.Height), new Rect(-width / 2, -6, width, OutfitDroneHeight));
+    }
+
+    /// <summary>A subagent's drone, as the outfit dresses it, else a tiny copy of the botling's head with eyes in its light, dimmer when it passes behind.</summary>
     void DrawDrone(DrawingContext ctx, DronePlace drone, double now)
     {
-        var bob = Math.Sin(now * 6 + drone.Seed) * 0.6;
+        var bob = Math.Sin(now * 1.6 + drone.Seed) * 0.7;
         using var _ = ctx.PushTransform(Matrix.CreateScale(drone.Scale, drone.Scale) * Matrix.CreateTranslation(drone.At.X, drone.At.Y + bob));
         using var __ = ctx.PushOpacity(drone.Depth < 0 ? 0.55 + 0.45 * (1 + drone.Depth) : 1);
-        ctx.DrawLine(DroneArm, new Point(-5.5, -2), new Point(5.5, -2));
-        var flicker = 0.75 + 0.25 * Math.Sin(now * 40 + drone.Seed);
-        ctx.DrawEllipse(RotorBlur, null, new Point(-5.5, -2.6), 3.4 * flicker, 0.9);
-        ctx.DrawEllipse(RotorBlur, null, new Point(5.5, -2.6), 3.4 * (1.75 - flicker), 0.9);
-        ctx.DrawEllipse(_shell, ShellEdge, new Point(0, 0), 4, 2.6);
-        var blink = (now * 1.5 + drone.Seed / 1000.0) % 1 < 0.75;
-        ctx.DrawEllipse(new SolidColorBrush(blink ? _accent : Color.FromArgb(0x60, _accent.R, _accent.G, _accent.B)), null, new Point(0, 0.5), 1.1, 1.1);
+        if (Outfit is { } outfit && outfit.Drone(drone.Number, _agent.State == AgentState.Offline ? null : _accent) is { } dressed)
+        {
+            DrawOutfitDrone(ctx, dressed, outfit.Files, now, drone.Seed);
+            return;
+        }
+        var glow = (byte)(0x90 + 0x6F * (0.5 + 0.5 * Math.Sin(now * 2 + drone.Seed)));
+        var eyes = new SolidColorBrush(Color.FromArgb(glow, _accent.R, _accent.G, _accent.B));
+        ctx.DrawEllipse(_shell, ShellEdge, new Point(0, 0), 3.4, 3.7);
+        ctx.DrawEllipse(Visor, null, new Point(0, 0.5), 2.5, 1.7);
+        // Eyes look the way it flies, and blink now and then, each drone on its own beat.
+        var look = 0.45 * drone.Heading;
+        if ((now * 0.31 + drone.Seed * 0.0173) % 1 < 0.035)
+        {
+            ctx.DrawLine(new Pen(eyes, 0.45), new Point(-1.5 + look, 0.4), new Point(-0.5 + look, 0.4));
+            ctx.DrawLine(new Pen(eyes, 0.45), new Point(0.5 + look, 0.4), new Point(1.5 + look, 0.4));
+        }
+        else
+        {
+            ctx.DrawEllipse(eyes, null, new Point(-1 + look, 0.3), 0.5, 0.6);
+            ctx.DrawEllipse(eyes, null, new Point(1 + look, 0.3), 0.5, 0.6);
+        }
     }
 
     /// <summary>Where the face turns to look at the pointer, a few units at most, as far as the botling has noticed it.</summary>

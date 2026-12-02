@@ -1,5 +1,7 @@
 {
   "name": "Santa hats",
   "author": "Botlings",
-  "tintOpacity": 0.75
+  "tintOpacity": 0.75,
+  "droneFrames": 16,
+  "droneFps": 8
 }
