@@ -41,13 +41,18 @@ public partial class MainWindow : Window
         _outfit = OutfitFor(config.Outfit);
         _outfitWatcher = new OutfitWatcher([BotlingsConfig.BundledOutfits, BotlingsConfig.UserOutfits], TimeSpan.FromMilliseconds(400),
             () => Dispatcher.UIThread.Post(ReloadOutfit));
+        // The server is already taking hooks and peer pushes, so listen before listing, or a change in between is lost;
+        // and show each botling as it is when the change is handled, so a change queued earlier never undoes a later one.
+        registry.Changed += agent => Dispatcher.UIThread.Post(() =>
+        {
+            if (registry.Find(agent.Key) is { } latest)
+                Show(latest);
+        });
+        registry.Removed += key => Dispatcher.UIThread.Post(() => Forget(key));
         foreach (var agent in registry.All())
             Show(agent);
         ApplyScale(BotlingScale.Snap(config.Scale));
         Lineup.Orientation = config.Layout == BotlingLayout.Vertical ? Orientation.Vertical : Orientation.Horizontal;
-
-        registry.Changed += agent => Dispatcher.UIThread.Post(() => Show(agent));
-        registry.Removed += key => Dispatcher.UIThread.Post(() => Forget(key));
         _registry = registry;
         ContextMenu = BuildMenu();
 

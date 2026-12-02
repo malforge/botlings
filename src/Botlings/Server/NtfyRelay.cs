@@ -143,7 +143,7 @@ public sealed partial class NtfyRelay : IDisposable
             var visible = RelayPacing.Visible(_registry.All().Where(a => !a.Remote), now);
             if (!_pacing.Due(now, visible))
                 return;
-            if (await PublishAsync(new RelayDigest(AgentRegistry.Host, now, _pacing.NextBy(now, visible), false, visible), _stop.Token))
+            if (await PublishAsync(new RelayDigest(AgentRegistry.Host, now, _pacing.NextBy(now, visible), false, visible, Complete: true), _stop.Token))
                 _pacing.Sent(now, visible);
             else
                 _retryAt = now + RetryAfter;
@@ -161,7 +161,7 @@ public sealed partial class NtfyRelay : IDisposable
         if (text.Length > RelayCipher.MaxMessage)
             digest = digest with { Agents = [.. digest.Agents.Select(a => a with { Detail = null })] };
         while ((text = _cipher.Seal(digest)).Length > RelayCipher.MaxMessage && digest.Agents.Count > 0)
-            digest = digest with { Agents = [.. digest.Agents.Take(digest.Agents.Count - 1)] };
+            digest = digest with { Agents = [.. digest.Agents.Take(digest.Agents.Count - 1)], Complete = false };
 
         try
         {

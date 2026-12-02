@@ -209,6 +209,12 @@ public sealed class AgentRegistry
         lock (_gate) return [.. _agents.Values];
     }
 
+    /// <summary>The botling with this key as it is now, or null once it is gone.</summary>
+    public AgentSnapshot? Find(string key)
+    {
+        lock (_gate) return _agents.GetValueOrDefault(key);
+    }
+
     /// <summary>
     /// The name for sessions in a working directory. A mapping by full path names everything under it, the longest path
     /// winning; then a mapping by folder name, for the outermost folder that has one, since a checkout can hold a folder
@@ -521,6 +527,25 @@ public sealed class AgentRegistry
     /// name, so the mapping it gets is keyed by that folder.
     /// </summary>
     bool IsSeatOne(AgentSnapshot agent, string workingDirectory) => agent.Name.Equals(NameFor(workingDirectory), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Removes a peer's botlings other than <paramref name="keep"/>, after it sent its complete list. Never this machine's own.</summary>
+    public void ForgetRemote(string host, IReadOnlyCollection<string> keep)
+    {
+        if (host.Equals(Host, StringComparison.OrdinalIgnoreCase))
+            return;
+        var kept = keep.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<string> gone;
+        lock (_gate)
+        {
+            gone = [.. _agents.Values
+                .Where(a => a.Remote && a.Host.Equals(host, StringComparison.OrdinalIgnoreCase) && !kept.Contains(a.Key))
+                .Select(a => a.Key)];
+            foreach (var key in gone)
+                _agents.Remove(key);
+        }
+        foreach (var key in gone)
+            Removed?.Invoke(key);
+    }
 
     /// <summary>Stores a snapshot received from a peer. Peers never overwrite this machine's own agents.</summary>
     public void ApplyRemote(AgentSnapshot snapshot)

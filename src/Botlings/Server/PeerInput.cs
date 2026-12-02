@@ -10,7 +10,7 @@ public static class PeerInput
 {
     public const int MaxText = 80;
     const int MaxName = 32;
-    const int MaxHost = 64;
+    public const int MaxHost = 64;
     public const int MaxSnapshots = 64;
     public const int MaxDrones = 8;
     public const long MaxBodyBytes = 256 * 1024;

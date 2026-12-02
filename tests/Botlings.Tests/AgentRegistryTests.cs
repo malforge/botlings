@@ -24,6 +24,22 @@ public class AgentRegistryTests
     }
 
     [Fact]
+    public void A_change_handled_late_sees_the_botling_as_it_is_by_then()
+    {
+        var registry = Registry();
+        var raised = new List<AgentSnapshot>();
+        registry.Changed += raised.Add;
+        var peer = new AgentSnapshot("Laptop/Hazel", "Hazel", "Laptop", AgentState.Thinking, null, DateTimeOffset.Now, false, true);
+
+        registry.ApplyRemote(peer);
+        registry.ApplyRemote(peer with { State = AgentState.Done });
+
+        Assert.Equal(AgentState.Thinking, raised[0].State);
+        Assert.Equal(AgentState.Done, registry.Find(raised[0].Key)!.State);
+        Assert.Null(registry.Find("Laptop/Nobody"));
+    }
+
+    [Fact]
     public void A_session_that_moves_its_shell_elsewhere_stays_its_own_agent()
     {
         var registry = Registry();

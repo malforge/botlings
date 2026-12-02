@@ -35,6 +35,29 @@ public sealed class RelayInboxTests
     }
 
     [Fact]
+    public void A_complete_digest_drops_botlings_the_machine_no_longer_has()
+    {
+        var inbox = new RelayInbox(_registry);
+        inbox.Accept(Digest(T0, Agent("HOME", "Bea", AgentState.Done), Agent("HOME", "Bea 2", AgentState.Offline)), T0);
+
+        inbox.Accept(Digest(T0.AddMinutes(1), Agent("HOME", "Bea", AgentState.Done)) with { Complete = true }, T0.AddMinutes(1));
+
+        Assert.NotNull(Shown("Bea"));
+        Assert.Null(Shown("Bea 2"));
+    }
+
+    [Fact]
+    public void A_digest_that_had_to_leave_botlings_out_drops_nothing()
+    {
+        var inbox = new RelayInbox(_registry);
+        inbox.Accept(Digest(T0, Agent("HOME", "Bea", AgentState.Done), Agent("HOME", "Cal", AgentState.Done)), T0);
+
+        inbox.Accept(Digest(T0.AddMinutes(1), Agent("HOME", "Bea", AgentState.Done)), T0.AddMinutes(1));
+
+        Assert.NotNull(Shown("Cal"));
+    }
+
+    [Fact]
     public void This_machines_own_digest_coming_back_is_ignored()
     {
         var inbox = new RelayInbox(_registry);

@@ -115,7 +115,8 @@ public static class ServerHost
                 if (snapshots is null || snapshots.Count > PeerInput.MaxSnapshots)
                     return Results.BadRequest();
                 var port = int.TryParse(request.Headers[PeerSync.PortHeader].ToString(), out var p) ? p : (int?)null;
-                sync.Receive(snapshots, request.HttpContext.Connection.RemoteIpAddress, port);
+                var complete = request.Headers[PeerSync.CompleteHeader].ToString();
+                sync.Receive(snapshots, request.HttpContext.Connection.RemoteIpAddress, port, complete.Length > 0 ? complete : null);
                 return Results.NoContent();
             });
         }

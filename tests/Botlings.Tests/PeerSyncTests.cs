@@ -16,6 +16,67 @@ public class PeerSyncTests
         return new PeerSync(config, new AgentRegistry(config));
     }
 
+    static (PeerSync Sync, AgentRegistry Registry) CreateWithRegistry()
+    {
+        var config = new BotlingsConfig { Token = "t" };
+        var registry = new AgentRegistry(config);
+        return (new PeerSync(config, registry), registry);
+    }
+
+    static AgentSnapshot Named(string host, string name) =>
+        new($"{host}/{name}", name, host, AgentState.Done, null, DateTimeOffset.Now, false, true);
+
+    [Fact]
+    public void A_complete_list_drops_that_machines_botlings_it_no_longer_has()
+    {
+        var (sync, registry) = CreateWithRegistry();
+        using var _ = sync;
+        var removed = new List<string>();
+        registry.Removed += removed.Add;
+        sync.Receive([Named("Mac", "Hazel"), Named("Mac", "Delia"), Named("Mac", "Delia 2"), Named("Pi", "Rita")]);
+
+        sync.Receive([Named("Mac", "Hazel"), Named("Mac", "Delia")], completeFrom: "Mac");
+
+        Assert.Equal(["Mac/Delia", "Mac/Hazel", "Pi/Rita"], registry.All().Select(a => a.Key).Order());
+        Assert.Equal(["Mac/Delia 2"], removed);
+    }
+
+    [Fact]
+    public void A_single_change_or_an_older_peers_push_drops_nothing()
+    {
+        var (sync, registry) = CreateWithRegistry();
+        using var _ = sync;
+        sync.Receive([Named("Mac", "Hazel"), Named("Mac", "Delia")]);
+
+        sync.Receive([Named("Mac", "Hazel")]);
+
+        Assert.Equal(2, registry.All().Count);
+    }
+
+    [Fact]
+    public void A_complete_list_can_say_nothing_is_left()
+    {
+        var (sync, registry) = CreateWithRegistry();
+        using var _ = sync;
+        sync.Receive([Named("Mac", "Hazel")]);
+
+        sync.Receive([], completeFrom: "Mac");
+
+        Assert.Empty(registry.All());
+    }
+
+    [Fact]
+    public void A_complete_list_never_drops_this_machines_own_botlings()
+    {
+        var (sync, registry) = CreateWithRegistry();
+        using var _ = sync;
+        registry.Update(@"C:\Code\Webshop", "a.jsonl", a => a with { State = AgentState.Done, TranscriptPath = "a.jsonl" });
+
+        sync.Receive([], completeFrom: AgentRegistry.Host);
+
+        Assert.Single(registry.All());
+    }
+
     [Fact]
     public void A_peer_that_pushes_is_pushed_back_to_at_its_address()
     {

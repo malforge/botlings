@@ -42,12 +42,16 @@ public sealed class RelayInbox(AgentRegistry registry)
             TakeOffline(host, null);
             return true;
         }
-        foreach (var snapshot in digest.Agents
+        var shown = digest.Agents
             .Take(PeerInput.MaxSnapshots)
             .Where(a => host.Equals(a.Host, StringComparison.OrdinalIgnoreCase))
             .Select(PeerInput.Accept)
-            .OfType<AgentSnapshot>())
+            .OfType<AgentSnapshot>()
+            .ToList();
+        foreach (var snapshot in shown)
             registry.ApplyRemote(snapshot);
+        if (digest.Complete && digest.Agents.Count <= PeerInput.MaxSnapshots)
+            registry.ForgetRemote(host, [.. shown.Select(s => s.Key)]);
         return true;
     }
 

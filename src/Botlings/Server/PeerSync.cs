@@ -18,6 +18,9 @@ public sealed class PeerSync : IDisposable
     /// <summary>The sender's own listening port, so the receiver can push back to it.</summary>
     public const string PortHeader = "X-Botlings-Port";
 
+    /// <summary>Names the sending machine on a push that carries all its botlings, so the receiver drops the ones it no longer has.</summary>
+    public const string CompleteHeader = "X-Botlings-Complete";
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
@@ -51,7 +54,7 @@ public sealed class PeerSync : IDisposable
     public IReadOnlyList<string> Targets =>
         [.. _config.Peers.Select(p => p.TrimEnd('/')).Concat(_learned.Values).Distinct(StringComparer.OrdinalIgnoreCase)];
 
-    public void Receive(IReadOnlyList<AgentSnapshot> snapshots, IPAddress? from = null, int? port = null)
+    public void Receive(IReadOnlyList<AgentSnapshot> snapshots, IPAddress? from = null, int? port = null, string? completeFrom = null)
     {
         if (from is not null && port is > 0 and <= 65535)
         {
@@ -61,16 +64,21 @@ public sealed class PeerSync : IDisposable
                 _learned[host] = url;
         }
 
-        foreach (var s in snapshots.Select(PeerInput.Accept).OfType<AgentSnapshot>())
+        var accepted = snapshots.Select(PeerInput.Accept).OfType<AgentSnapshot>().ToList();
+        foreach (var s in accepted)
         {
             _lastSeen[s.Host] = DateTimeOffset.Now;
             _registry.ApplyRemote(s);
         }
+
+        // A complete list from a machine is all it has: its botlings missing from it have gone there.
+        if (completeFrom is { Length: > 0 and <= PeerInput.MaxHost } sender)
+            _registry.ForgetRemote(sender, [.. accepted.Where(s => s.Host.Equals(sender, StringComparison.OrdinalIgnoreCase)).Select(s => s.Key)]);
     }
 
     void Tick()
     {
-        _ = PushAsync([.. _registry.All().Where(a => !a.Remote)]);
+        _ = PushAsync([.. _registry.All().Where(a => !a.Remote)], complete: true);
 
         foreach (var (host, seen) in _lastSeen)
         {
@@ -81,14 +89,17 @@ public sealed class PeerSync : IDisposable
         }
     }
 
-    async Task PushAsync(IReadOnlyList<AgentSnapshot> local)
+    async Task PushAsync(IReadOnlyList<AgentSnapshot> local, bool complete = false)
     {
         var snapshots = local.Select(PeerInput.Outgoing).ToList();
         foreach (var peer in Targets)
         {
             try
             {
-                await _http.PostAsJsonAsync($"{peer}/peer", snapshots, Json);
+                using var request = new HttpRequestMessage(HttpMethod.Post, $"{peer}/peer") { Content = JsonContent.Create(snapshots, options: Json) };
+                if (complete)
+                    request.Headers.Add(CompleteHeader, AgentRegistry.Host);
+                using var _ = await _http.SendAsync(request);
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
             {
