@@ -443,6 +443,29 @@ public sealed class AgentRegistry
         return next;
     }
 
+    /// <summary>
+    /// Applies a change to the botling of the session writing <paramref name="transcript"/>, if it has one, and never gives
+    /// it one: for a session's start and end, which on their own say nothing worth showing. A run that opens and closes
+    /// without a prompt, such as a tool checking for Claude Code, would otherwise leave a botling behind.
+    /// </summary>
+    public AgentSnapshot? UpdateShown(string transcript, Func<AgentSnapshot, AgentSnapshot?> change)
+    {
+        AgentSnapshot? next;
+        lock (_gate)
+        {
+            if (_agents.Values.FirstOrDefault(a => !a.Remote && a.TranscriptPath == transcript) is not { } current)
+                return null;
+            next = change(current);
+            if (next is null || next == current)
+                return current;
+            if (next.State != current.State)
+                next = next with { Since = DateTimeOffset.Now };
+            _agents[current.Key] = next;
+        }
+        Changed?.Invoke(next);
+        return next;
+    }
+
     /// <summary>Gives the agent in <paramref name="workingDirectory"/> a hue of its own choosing, kept in the config.</summary>
     public AgentSnapshot SetHue(string workingDirectory, int hue)
     {

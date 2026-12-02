@@ -24,6 +24,29 @@ public sealed class SessionIdentityTests : IDisposable
     static AgentSnapshot Named(AgentRegistry r, string name) => r.All().Single(a => a.Name == name);
 
     [Fact]
+    public void A_session_that_only_starts_and_ends_gets_no_botling()
+    {
+        var r = Registry();
+
+        r.UpdateShown("x.jsonl", a => a with { State = AgentState.Idle });
+        r.UpdateShown("x.jsonl", a => a with { State = AgentState.Offline });
+
+        Assert.Empty(r.All());
+    }
+
+    [Fact]
+    public void A_session_with_a_botling_still_starts_and_ends_on_it()
+    {
+        var r = Registry();
+        Hook(r, Webshop, "a.jsonl", "UserPromptSubmit");
+
+        var ended = r.UpdateShown("a.jsonl", a => a with { State = AgentState.Offline });
+
+        Assert.Equal(AgentState.Offline, ended!.State);
+        Assert.Equal(AgentState.Offline, r.All().Single().State);
+    }
+
+    [Fact]
     public void Two_sessions_in_one_folder_are_two_botlings()
     {
         var r = Ida();

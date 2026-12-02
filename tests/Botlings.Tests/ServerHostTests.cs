@@ -48,6 +48,30 @@ public class ServerHostTests
     }
 
     [Fact]
+    public async Task A_session_that_opens_and_closes_without_doing_anything_shows_no_botling()
+    {
+        var config = new BotlingsConfig { Port = FreePort() };
+        var registry = new AgentRegistry(config);
+        var app = await ServerHost.StartAsync(config, registry);
+        try
+        {
+            using var http = new HttpClient();
+            foreach (var hook in new[] { "SessionStart", "SessionEnd" })
+            {
+                var json = $$"""{"cwd":"C:/Code/Wiki","transcript_path":"C:/t/830a8fff.jsonl","hook_event_name":"{{hook}}"}""";
+                var response = await http.PostAsync($"http://127.0.0.1:{config.Port}/hook", new StringContent(json, Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
+                response.EnsureSuccessStatusCode();
+            }
+
+            Assert.Empty(registry.All());
+        }
+        finally
+        {
+            await app.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task A_subagents_tool_call_leaves_its_finished_session_free_but_alive()
     {
         var config = new BotlingsConfig { Port = FreePort() };
