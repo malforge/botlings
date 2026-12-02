@@ -202,7 +202,7 @@ public sealed class Botling : Control
         public int Number { get; } = number;
     }
 
-    readonly record struct DronePlace(Point At, double Depth, double Scale, int Seed, int Number, double Heading);
+    readonly record struct DronePlace(Point At, double Depth, double Scale, int Seed, int Number);
 
     const int MostDrones = 8;
     const double DroneFlight = 0.9, DroneSpin = 0.6, DroneSize = 1.8, WaistY = 60, OrbitX = 40, OrbitY = 8;
@@ -252,7 +252,7 @@ public sealed class Botling : Control
             var at = new Point(dock.X + (orbit.X - dock.X) * e, dock.Y + (orbit.Y - dock.Y) * e);
             // It leaves and enters the dock behind the botling, coming round to the front only once well clear.
             var shownDepth = e < 1 ? -1 + (depth + 1) * e * e : depth;
-            places.Add(new DronePlace(at, shownDepth, DroneSize * (0.4 + 0.6 * e) * (1 + 0.12 * shownDepth), drone.Seed, drone.Number, -Math.Sin(angle) * e));
+            places.Add(new DronePlace(at, shownDepth, DroneSize * (0.4 + 0.6 * e) * (1 + 0.12 * shownDepth), drone.Seed, drone.Number));
         }
         return places;
     }
@@ -276,7 +276,7 @@ public sealed class Botling : Control
             ctx.DrawImage(strip, new Rect(frame * frameWidth, 0, frameWidth, strip.Size.Height), new Rect(-width / 2, -6, width, OutfitDroneHeight));
     }
 
-    /// <summary>A subagent's drone, as the outfit dresses it, else a tiny copy of the botling's head with eyes in its light, dimmer when it passes behind.</summary>
+    /// <summary>A subagent's drone, as the outfit dresses it, else a tiny copy of the botling's head, dimmer when it passes behind.</summary>
     void DrawDrone(DrawingContext ctx, DronePlace drone, double now)
     {
         var bob = Math.Sin(now * 1.6 + drone.Seed) * 0.7;
@@ -287,21 +287,19 @@ public sealed class Botling : Control
             DrawOutfitDrone(ctx, dressed, outfit.Files, now, drone.Seed);
             return;
         }
-        var glow = (byte)(0x90 + 0x6F * (0.5 + 0.5 * Math.Sin(now * 2 + drone.Seed)));
-        var eyes = new SolidColorBrush(Color.FromArgb(glow, _accent.R, _accent.G, _accent.B));
         ctx.DrawEllipse(_shell, ShellEdge, new Point(0, 0), 3.4, 3.7);
         ctx.DrawEllipse(Visor, null, new Point(0, 0.5), 2.5, 1.7);
-        // Eyes look the way it flies, and blink now and then, each drone on its own beat.
-        var look = 0.45 * drone.Heading;
-        if ((now * 0.31 + drone.Seed * 0.0173) % 1 < 0.035)
+        // The botling's own thinking face in small, since that is what a subagent is doing: eyes glancing together and
+        // blinking now and then, three dots lighting in turn, each drone on its own beat.
+        var thinking = StateColor(AgentState.Thinking);
+        var shut = (now * 0.31 + drone.Seed * 0.0173) % 1 < 0.035;
+        var glance = Math.Sin(now * 2.6 + drone.Seed) * 0.45;
+        for (var side = -1; side <= 1; side += 2)
+            ctx.DrawEllipse(new SolidColorBrush(thinking), null, new Point(side * 1 + glance, 0), 0.6, shut ? 0.1 : 0.42);
+        for (var i = -1; i <= 1; i++)
         {
-            ctx.DrawLine(new Pen(eyes, 0.45), new Point(-1.5 + look, 0.4), new Point(-0.5 + look, 0.4));
-            ctx.DrawLine(new Pen(eyes, 0.45), new Point(0.5 + look, 0.4), new Point(1.5 + look, 0.4));
-        }
-        else
-        {
-            ctx.DrawEllipse(eyes, null, new Point(-1 + look, 0.3), 0.5, 0.6);
-            ctx.DrawEllipse(eyes, null, new Point(1 + look, 0.3), 0.5, 0.6);
+            var lit = 0.3 + 0.7 * Math.Max(0, Math.Sin(now * 5 + drone.Seed - (i + 1) * 0.9));
+            ctx.DrawEllipse(new SolidColorBrush(thinking, lit), null, new Point(i * 0.7, 1.15), 0.2, 0.2);
         }
     }
 
