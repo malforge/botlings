@@ -29,14 +29,15 @@ public class AgentRegistryTests
         var registry = Registry();
         var raised = new List<AgentSnapshot>();
         registry.Changed += raised.Add;
-        var peer = new AgentSnapshot("Laptop/Hazel", "Hazel", "Laptop", AgentState.Thinking, null, DateTimeOffset.Now, false, true);
+        // A host that cannot be the machine running the test, whose own botlings peers never overwrite.
+        var peer = new AgentSnapshot("Not-This-Machine/Hazel", "Hazel", "Not-This-Machine", AgentState.Thinking, null, DateTimeOffset.Now, false, true);
 
         registry.ApplyRemote(peer);
         registry.ApplyRemote(peer with { State = AgentState.Done });
 
         Assert.Equal(AgentState.Thinking, raised[0].State);
         Assert.Equal(AgentState.Done, registry.Find(raised[0].Key)!.State);
-        Assert.Null(registry.Find("Laptop/Nobody"));
+        Assert.Null(registry.Find("Not-This-Machine/Nobody"));
     }
 
     [Fact]
