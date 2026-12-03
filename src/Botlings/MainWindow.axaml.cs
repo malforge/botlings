@@ -23,7 +23,12 @@ public partial class MainWindow : Window
     /// <summary>Scales every botling's motion; the overlay sits in view all day and should stay calm.</summary>
     const double AnimationSpeed = 0.6;
 
-    readonly DispatcherTimer _animation;
+    /// <summary>The most frames a second the strip draws; motion this calm needs no more, and each frame costs.</summary>
+    const double MaxFps = 30;
+
+    readonly FrameLoop _animation;
+    /// <summary>Sets the frame loop going again once something moves; the loop stops itself when nothing does.</summary>
+    readonly DispatcherTimer _wake;
     readonly DispatcherTimer _savePosition;
     Point? _pressedAt;
     PointerPressedEventArgs? _press;
@@ -56,8 +61,14 @@ public partial class MainWindow : Window
         _registry = registry;
         ContextMenu = BuildMenu();
 
-        _animation = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => Animate());
-        _animation.Start();
+        _animation = new FrameLoop(this, MaxFps, Animate);
+        _wake = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) =>
+        {
+            if (_botlings.Values.Any(h => h.Animated && !h.Dozing))
+                _animation.Start();
+        });
+        _wake.Start();
+        Opened += (_, _) => _animation.Start();
 
         Opened += (_, _) => MacWindow.FloatOverAllSpaces(this);
 
@@ -173,6 +184,9 @@ public partial class MainWindow : Window
         }
         botling.Agent = agent;
         Place(botling);
+        // A change can set a botling moving; start at once rather than at the next wake-up.
+        if (botling.Animated)
+            _animation?.Start();
     }
 
     void ApplyScale(double scale)
@@ -352,7 +366,8 @@ public partial class MainWindow : Window
         Lineup.Children.Insert(index, botling);
     }
 
-    void Animate()
+    /// <summary>Draws the next frame of every moving botling; false when nothing moves, so the loop can rest.</summary>
+    bool Animate()
     {
         var t = _clock.Elapsed.TotalSeconds;
         // Sleeping botlings ride along on frames drawn for others; alone, they cost nothing.
@@ -369,6 +384,7 @@ public partial class MainWindow : Window
             botling.Phase = t * AnimationSpeed;
             botling.InvalidateVisual();
         }
+        return othersMoving;
     }
 
     void OnPointerPressed(object? sender, PointerPressedEventArgs e)

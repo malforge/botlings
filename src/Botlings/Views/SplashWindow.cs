@@ -13,7 +13,7 @@ public sealed class SplashWindow : Window
 
     readonly SplashArt _art = new();
     readonly Stopwatch _clock = Stopwatch.StartNew();
-    readonly DispatcherTimer _timer;
+    readonly FrameLoop _frames;
     double? _leaving;
 
     public SplashWindow()
@@ -30,17 +30,18 @@ public sealed class SplashWindow : Window
         Opacity = 0;
         _art.RenderTransformOrigin = RelativePoint.Center;
 
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => Tick());
+        // Every frame the display shows: the splash is brief and should move smoothly.
+        _frames = new FrameLoop(this, 1000, Tick);
         Opened += (_, _) =>
         {
             Platform.MacWindow.FloatOverAllSpaces(this);
-            _timer.Start();
+            _frames.Start();
         };
-        Closed += (_, _) => _timer.Stop();
+        Closed += (_, _) => _frames.Stop();
         PointerPressed += (_, _) => _leaving ??= _clock.Elapsed.TotalSeconds;
     }
 
-    void Tick()
+    bool Tick()
     {
         var now = _clock.Elapsed.TotalSeconds;
         _art.Time = now;
@@ -55,8 +56,11 @@ public sealed class SplashWindow : Window
             var s = 1 - 0.15 * f;
             _art.RenderTransform = new ScaleTransform(s, s);
             if (f >= 1)
+            {
                 Close();
-            return;
+                return false;
+            }
+            return true;
         }
 
         // Pops in with an overshoot, like a title card landing.
@@ -65,5 +69,6 @@ public sealed class SplashWindow : Window
         var scale = 0.4 + 0.6 * back;
         _art.RenderTransform = new ScaleTransform(scale, scale);
         Opacity = Math.Min(1, p * 2.5);
+        return true;
     }
 }
