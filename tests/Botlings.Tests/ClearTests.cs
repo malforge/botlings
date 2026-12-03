@@ -45,7 +45,7 @@ public class ClearTests
         r.Update(Webshop, "old.jsonl", a => AgentRegistry.WithTranscript(a, "old.jsonl") with { State = AgentState.Done, LastHook = DateTimeOffset.Now });
         r.UpdateShown("old.jsonl", a => HookMapper.Apply(a, "SessionEnd", null, null, null, reason: "clear")!);
 
-        Assert.NotNull(r.TakeCleared(Webshop, "new.jsonl", a => a with { LastHook = DateTimeOffset.Now }));
+        Assert.NotNull(r.TakeFreeSeat(Webshop, "new.jsonl", a => a with { LastHook = DateTimeOffset.Now }));
         r.Update(Webshop, "new.jsonl", a => AgentRegistry.WithTranscript(a, "new.jsonl") with { State = AgentState.Thinking, LastHook = DateTimeOffset.Now });
 
         var ida = Assert.Single(r.All());
@@ -69,12 +69,14 @@ public class ClearTests
     }
 
     [Fact]
-    public void Only_a_botling_cleared_moments_ago_is_handed_on()
+    public void A_botling_cleared_long_ago_waits_its_turn_like_any_free_seat()
     {
-        var r = new AgentRegistry(new BotlingsConfig());
-        r.Update(Webshop, "old.jsonl", a => AgentRegistry.WithTranscript(a, "old.jsonl") with { State = AgentState.Done, ClearedAt = DateTimeOffset.Now.AddMinutes(-5) });
+        var r = new AgentRegistry(new BotlingsConfig { Agents = [new("Webshop", "Ida", 115, 1)] });
+        r.Update(Webshop, "old.jsonl", a => AgentRegistry.WithTranscript(a, "old.jsonl") with { State = AgentState.Done, LastHook = DateTimeOffset.Now });
+        r.Update(Webshop, "two.jsonl", a => AgentRegistry.WithTranscript(a, "two.jsonl") with { State = AgentState.Idle, ClearedAt = DateTimeOffset.Now.AddMinutes(-5), LastHook = DateTimeOffset.Now });
+        r.UpdateShown("old.jsonl", a => a with { State = AgentState.Offline });
 
-        Assert.Null(r.TakeCleared(Webshop, "new.jsonl", a => a));
+        Assert.Equal("Ida", r.TakeFreeSeat(Webshop, "new.jsonl", a => a)!.Name);
     }
 
     [Fact]

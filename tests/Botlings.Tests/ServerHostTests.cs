@@ -72,6 +72,29 @@ public class ServerHostTests
     }
 
     [Fact]
+    public async Task A_started_session_shows_its_folders_botling_ready_before_its_first_prompt()
+    {
+        var config = new BotlingsConfig { Port = FreePort(), Agents = [new("Webshop", "Ida")] };
+        var registry = new AgentRegistry(config);
+        var app = await ServerHost.StartAsync(config, registry);
+        try
+        {
+            using var http = new HttpClient();
+            const string Json = """{"cwd":"C:/Code/Webshop","transcript_path":"C:/t/5b1f.jsonl","hook_event_name":"SessionStart","source":"startup"}""";
+            var response = await http.PostAsync($"http://127.0.0.1:{config.Port}/hook", new StringContent(Json, Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
+            response.EnsureSuccessStatusCode();
+
+            var ida = registry.All().Single();
+            Assert.Equal(AgentState.Idle, ida.State);
+            Assert.Equal("C:/t/5b1f.jsonl", ida.TranscriptPath);
+        }
+        finally
+        {
+            await app.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task A_subagents_tool_call_leaves_its_finished_session_free_but_alive()
     {
         var config = new BotlingsConfig { Port = FreePort() };

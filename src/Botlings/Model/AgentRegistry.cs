@@ -478,26 +478,34 @@ public sealed class AgentRegistry
     static readonly TimeSpan ClearHandover = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Hands the botling whose session was cleared moments ago in this folder to the fresh session writing
-    /// <paramref name="transcript"/>, so it carries on under the same name; null when there is none.
+    /// Hands the session writing <paramref name="transcript"/>, which has just started, a botling its folder already has
+    /// and no session holds: the one cleared moments ago, so a cleared session carries on under the same name, else the
+    /// first seat that has ended or never run. A session that is only quiet keeps its botling. Never adds a botling, so
+    /// null when there is none free.
     /// </summary>
-    public AgentSnapshot? TakeCleared(string workingDirectory, string transcript, Func<AgentSnapshot, AgentSnapshot?> change)
+    public AgentSnapshot? TakeFreeSeat(string workingDirectory, string transcript, Func<AgentSnapshot, AgentSnapshot?> change)
     {
         var baseName = NameFor(workingDirectory);
         var now = DateTimeOffset.Now;
         AgentSnapshot? next;
         lock (_gate)
         {
-            if (_agents.Values
-                    .Where(a => !a.Remote && InFamily(a.Name, baseName) && a.ClearedAt is { } at && now - at <= ClearHandover)
-                    .OrderByDescending(a => a.ClearedAt)
-                    .FirstOrDefault() is not { } cleared)
+            var family = _agents.Values.Where(a => !a.Remote && InFamily(a.Name, baseName)).ToList();
+            var free = family
+                .Where(a => a.ClearedAt is { } at && now - at <= ClearHandover)
+                .OrderByDescending(a => a.ClearedAt)
+                .Concat(family
+                    .Where(a => a.TranscriptPath is null || a.State == AgentState.Offline || a.ClearedAt is not null)
+                    .OrderBy(a => a.Name.Length)
+                    .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase))
+                .FirstOrDefault();
+            if (free is null)
                 return null;
-            var handed = cleared with { TranscriptPath = transcript, ClearedAt = null };
+            var handed = free with { TranscriptPath = transcript, SessionUrl = null, DesktopSession = null, ClearedAt = null };
             next = change(handed) ?? handed;
-            if (next.State != cleared.State)
+            if (next.State != free.State)
                 next = next with { Since = now };
-            _agents[cleared.Key] = next;
+            _agents[free.Key] = next;
         }
         Changed?.Invoke(next);
         return next;

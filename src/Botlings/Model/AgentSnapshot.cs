@@ -34,6 +34,12 @@ public sealed record AgentSnapshot(
     /// <summary>The face a botling pulls for a moment when its session is cleared. Only a clear shows it; agents cannot.</summary>
     public const string Glitch = "glitch";
 
+    /// <summary>The emote a session shows while it compacts its conversation: data being compressed on the face.</summary>
+    public const string Compact = "compact";
+
+    /// <summary>The longest a compaction shows, should the session never say it is over.</summary>
+    public static readonly TimeSpan LongestCompact = TimeSpan.FromMinutes(10);
+
     public bool Emoting => Emote is not null && EmoteUntil > DateTimeOffset.Now;
 
     /// <summary>This agent running exactly these subagents, each last heard from at its time.</summary>

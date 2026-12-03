@@ -64,17 +64,20 @@ public sealed class Botling : Control
         }
     }
 
-    /// <summary>Idle and offline botlings are powered down: resting low and perfectly still.</summary>
-    static bool PoweredDown(AgentState state) => state is AgentState.Idle or AgentState.Offline;
+    /// <summary>Offline botlings are powered down: resting low and perfectly still.</summary>
+    static bool PoweredDown(AgentState state) => state is AgentState.Offline;
+
+    /// <summary>A session that is idle, ready but given nothing to do, dozes just like one put to sleep.</summary>
+    static bool Asleep(AgentState state) => state is AgentState.Sleeping or AgentState.Idle;
 
     /// <summary>Keeps drawing a moment past an emote's end so the face settles back.</summary>
     public bool Animated =>
         (!PoweredDown(_agent.State) && !_agent.Silent) || _agent.EmoteUntil > DateTimeOffset.Now.AddSeconds(-1) || _reaction.Active(Now) || _drones.Count > 0;
 
     /// <summary>Sleeping without an emote: animates only when another botling is moving and the window redraws anyway.</summary>
-    public bool Dozing => _agent.State == AgentState.Sleeping && !_agent.Emoting && !_reaction.Active(Now) && _drones.Count == 0;
+    public bool Dozing => Asleep(_agent.State) && !_agent.Emoting && !_reaction.Active(Now) && _drones.Count == 0;
 
-    /// <summary>Set by the window when nothing else moves: a dozing botling then holds still with a single Z.</summary>
+    /// <summary>Set by the window when nothing else moves: a dozing botling then holds still, its whole zZZ lit.</summary>
     public bool LowPower { get; set; }
 
     OutfitArt? _outfit;
@@ -147,8 +150,8 @@ public sealed class Botling : Control
 
         var hover = emote is not null ? Math.Sin(t * 2.4) * 2.5 : state switch
         {
-            AgentState.Offline or AgentState.Idle => 6,
-            AgentState.Sleeping => 4.5 + Math.Sin(t * 0.35) * 1,
+            AgentState.Offline => 6,
+            AgentState.Sleeping or AgentState.Idle => 4.5 + Math.Sin(t * 0.35) * 1,
             AgentState.NeedsYou => -2 - Math.Abs(Math.Sin(t * 3.2)) * 5,
             _ => Math.Sin(t * 1.7) * 2.5,
         };
@@ -157,7 +160,7 @@ public sealed class Botling : Control
         var perk = 0.0;
         if (state == AgentState.NeedsYou && emote is null)
             hover += (-2 - Math.Abs(Math.Sin(t * 5.5)) * 9 - hover) * near;
-        else if (state != AgentState.Sleeping)
+        else if (!Asleep(state))
         {
             hover -= (state == AgentState.Offline ? 2 : 4) * near;
             perk = 0.05 * near;
@@ -187,7 +190,7 @@ public sealed class Botling : Control
         if (Bare)
             return;
         DrawLabel(ctx, _agent.Name, 86, 12, Brushes.White);
-        var detail = _agent.Silent && emote is null ? "silent?" : _agent.Detail ?? Badge(state);
+        var detail = emote == AgentSnapshot.Compact ? "compacting" : _agent.Silent && emote is null ? "silent?" : _agent.Detail ?? Badge(state);
         if (detail is not null)
             DrawDetail(ctx, detail, 102, new SolidColorBrush(StateColor(state)));
     }
@@ -330,10 +333,12 @@ public sealed class Botling : Control
         {
             if (emote == AgentSnapshot.Glitch)
                 DrawGlitch(ctx);
+            else if (emote == AgentSnapshot.Compact)
+                DrawCompacting(ctx, t);
             else if (emote is not null)
                 Emotes.Draw(ctx, emote, new Point(Cx, EyeY), EyeDx, new Point(Cx, MouthY), t);
-            else if (state == AgentState.Sleeping)
-                DrawSleeping(ctx, t, peek: near > 0.5);
+            else if (Asleep(state))
+                DrawSleeping(ctx, t, peek: near > 0.5, still: LowPower);
             else if (_agent.Silent)
             {
                 foreach (var side in new[] { -1, 1 })
@@ -345,8 +350,6 @@ public sealed class Botling : Control
                 DrawMouth(ctx, state, t);
             }
         }
-        if (emote is null && state == AgentState.Sleeping)
-            DrawSleepZs(ctx, t, LowPower);
     }
 
     static readonly Color GlitchRed = Color.Parse("#FF3B5C"), GlitchCyan = Color.Parse("#2EF2FF");
@@ -389,6 +392,67 @@ public sealed class Botling : Control
                 new Rect(Cx - 22 + tear.NextDouble() * 44, VisorY - 15 + tear.NextDouble() * 30, 1.5, 1.5));
     }
 
+    const double CompactCycle = 2.4;
+    const int DataRows = 4, DataColumns = 10;
+    static readonly Color DataColor = Color.Parse("#5CC8FF");
+
+    /// <summary>
+    /// Data being compressed: rows of scattered bits fill the visor, two bars press in from the sides and pack them into a
+    /// dense block, which flashes and shrinks away before the next batch arrives.
+    /// </summary>
+    static void DrawCompacting(DrawingContext ctx, double t)
+    {
+        static double Ease(double x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+
+        var p = t / CompactCycle % 1;
+        var bits = new Random((int)Math.Floor(t / CompactCycle) * 7919);
+        var arrive = Ease(p / 0.15);
+        var squeeze = Ease((p - 0.15) / 0.45);
+        var flash = Ease((p - 0.6) / 0.08) * (1 - Ease((p - 0.72) / 0.1));
+        var vanish = Ease((p - 0.82) / 0.18);
+        var shrink = 1 - vanish * 0.8;
+
+        using var _ = ctx.PushGeometryClip(VisorShape);
+        const double Step = 4.2, Packed = 2.6, RowStep = 6.2, PackedRow = 3.2;
+        double left = double.MaxValue, right = double.MinValue, top = double.MaxValue, bottom = double.MinValue;
+        for (var row = 0; row < DataRows; row++)
+        {
+            var on = Enumerable.Range(0, DataColumns).Where(_ => bits.NextDouble() < 0.6).ToList();
+            var spreadY = VisorY + (row - (DataRows - 1) / 2.0) * RowStep;
+            var packedY = VisorY + (row - (DataRows - 1) / 2.0) * PackedRow;
+            var y = VisorY + ((spreadY + (packedY - spreadY) * squeeze) - VisorY) * shrink;
+            for (var i = 0; i < on.Count; i++)
+            {
+                var spreadX = Cx + (on[i] - (DataColumns - 1) / 2.0) * Step;
+                var packedX = Cx + (i - (on.Count - 1) / 2.0) * Packed;
+                var x = Cx + ((spreadX + (packedX - spreadX) * squeeze) - Cx) * shrink;
+                // Bits arrive left to right, each a short streak that thickens into a cell as it is pressed.
+                var lit = Math.Clamp(arrive * DataColumns - on[i], 0, 1) * (1 - vanish);
+                var w = (2.4 + squeeze * 0.6) * shrink;
+                var h = (2.4 + squeeze * 0.6) * shrink;
+                var colour = Blend(DataColor, Colors.White, flash);
+                ctx.DrawRectangle(new SolidColorBrush(colour, lit), null, new Rect(x - w / 2, y - h / 2, w, h));
+                left = Math.Min(left, x - w / 2); right = Math.Max(right, x + w / 2);
+                top = Math.Min(top, y - h / 2); bottom = Math.Max(bottom, y + h / 2);
+            }
+        }
+
+        // The press: a bar on each side, closing in with the squeeze and backing off once the block is packed.
+        var press = squeeze * (1 - vanish);
+        foreach (var side in new[] { -1, 1 })
+        {
+            var reach = 23 - press * (23 - (side < 0 ? Cx - left : right - Cx) - 1.5);
+            var x = Cx + side * reach;
+            ctx.DrawRectangle(new SolidColorBrush(DataColor, 0.35 + 0.5 * press), null, new Rect(x - (side < 0 ? 1.6 : 0), VisorY - 10, 1.6, 20));
+        }
+
+        if (flash > 0 && left < right)
+            ctx.DrawRectangle(new SolidColorBrush(Colors.White, 0.25 * flash), null, new Rect(left - 1.5, top - 1.5, right - left + 3, bottom - top + 3), 1.5, 1.5);
+    }
+
+    static Color Blend(Color a, Color b, double f) => Color.FromArgb(
+        255, (byte)(a.R + (b.R - a.R) * f), (byte)(a.G + (b.G - a.G) * f), (byte)(a.B + (b.B - a.B) * f));
+
     static void DrawShadow(DrawingContext ctx, double hover)
     {
         var lift = Math.Clamp((6 - hover) / 14, 0, 1);
@@ -423,47 +487,76 @@ public sealed class Botling : Control
         }
     }
 
-    /// <summary>Closed, downturned eyes, or one opened a crack to <paramref name="peek"/> at the pointer.</summary>
-    static void DrawSleeping(DrawingContext ctx, double t, bool peek)
+    /// <summary>The sleep display's letters from first to light to last, smallest first, as (letter, size).</summary>
+    static readonly (string Letter, double Size)[] SleepLetters = [("z", 7), ("Z", 9), ("Z", 11)];
+
+    /// <summary>
+    /// The sleep letters' outlines in place, side by side on one line with the group's ink centred on the visor. Built
+    /// once, since every dozing botling draws them on every frame.
+    /// </summary>
+    static readonly Lazy<Geometry[]> SleepGlyphs = new(() =>
+    {
+        const double Gap = 1.8;
+        Geometry[] glyphs = [.. SleepLetters
+            .Select(l => new FormattedText(l.Letter, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NumberFace, l.Size, Brushes.White).BuildGeometry(default))
+            .OfType<Geometry>()];
+        var bounds = glyphs.Select(g => g.Bounds).ToArray();
+        var x = Cx - (bounds.Sum(b => b.Width) + Gap * (glyphs.Length - 1)) / 2;
+        var baseline = VisorY + bounds.Max(b => b.Height) / 2;
+        for (var i = 0; i < glyphs.Length; i++)
+        {
+            glyphs[i].Transform = new TranslateTransform(x - bounds[i].Left, baseline - bounds[i].Bottom);
+            x += bounds[i].Width + Gap;
+        }
+        return glyphs;
+    });
+
+    /// <summary>
+    /// The visor turned display reading zZZ, centred on the screen, the letters lighting one by one and dimming together,
+    /// behind scanlines; held fully lit when <paramref name="still"/>. Noticing the pointer, it shows a face instead: one
+    /// eye shut and one opened a crack to <paramref name="peek"/>.
+    /// </summary>
+    static void DrawSleeping(DrawingContext ctx, double t, bool peek, bool still)
     {
         var color = StateColor(AgentState.Sleeping);
-        var breathe = 0.6 + 0.2 * Math.Sin(t * 0.35);
-        foreach (var side in new[] { -1, 1 })
+        if (peek)
         {
-            var c = new Point(Cx + side * EyeDx, EyeY + 1);
-            if (peek && side == 1)
-            {
-                Dome(ctx, c + new Vector(0, -1.5), 4.5, 2.6, color, 0.9);
-                continue;
-            }
-            var lid = new StreamGeometry();
-            using (var g = lid.Open())
-            {
-                g.BeginFigure(new Point(c.X - 5, c.Y - 1), false);
-                g.QuadraticBezierTo(new Point(c.X, c.Y + 4), new Point(c.X + 5, c.Y - 1));
-            }
-            ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.25 * breathe), 5, lineCap: PenLineCap.Round), lid);
-            ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, breathe), 1.8, lineCap: PenLineCap.Round), lid);
-        }
-        ctx.DrawEllipse(new SolidColorBrush(color, 0.5 * breathe), null, new Point(Cx, MouthY), 1.6, 1.3);
-    }
-
-    /// <summary>The z's drifting up off the head, or a single Z when it holds still.</summary>
-    static void DrawSleepZs(DrawingContext ctx, double t, bool still)
-    {
-        if (still)
-        {
-            DrawZ(ctx, "Z", new Point(Cx + 17, HeadTop - 6), 16, 1);
+            DrawPeek(ctx, color);
             return;
         }
 
-        for (var i = 0; i < 3; i++)
+        using (ctx.PushGeometryClip(VisorShape))
         {
-            var rise = (t * 0.12 + i / 3.0) % 1;
-            var size = 9 + rise * 7;
-            var at = new Point(Cx + 16 + rise * 9, HeadTop + 12 - rise * 22);
-            DrawZ(ctx, "z", at, size, Math.Sin(rise * Math.PI));
+            var glyphs = SleepGlyphs.Value;
+            var cycle = (t * 0.4) % 1;
+            for (var i = 0; i < glyphs.Length; i++)
+            {
+                var glyph = glyphs[i];
+                // Each letter lights in turn over the first two thirds of a cycle, then all fade out together.
+                var on = still ? 1 : Math.Clamp((cycle - i * 0.18) / 0.08, 0, 1) * Math.Clamp((1 - cycle) / 0.15, 0, 1);
+                ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.08 + 0.22 * on), 3, lineJoin: PenLineJoin.Round), glyph);
+                ctx.DrawGeometry(new SolidColorBrush(color, 0.12 + 0.88 * on), null, glyph);
+            }
+            var scan = new SolidColorBrush(Colors.Black, 0.28);
+            for (var y = VisorY - 16.5; y < VisorY + 16.5; y += 2)
+                ctx.DrawRectangle(scan, null, new Rect(Cx - 24, y, 48, 0.8));
         }
+    }
+
+    /// <summary>One eye shut in a downturned lid, the other opened a crack.</summary>
+    static void DrawPeek(DrawingContext ctx, Color color)
+    {
+        Dome(ctx, new Point(Cx + EyeDx, EyeY - 0.5), 4.5, 2.6, color, 0.9);
+        var c = new Point(Cx - EyeDx, EyeY + 1);
+        var lid = new StreamGeometry();
+        using (var g = lid.Open())
+        {
+            g.BeginFigure(new Point(c.X - 5, c.Y - 1), false);
+            g.QuadraticBezierTo(new Point(c.X, c.Y + 4), new Point(c.X + 5, c.Y - 1));
+        }
+        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.2), 5, lineCap: PenLineCap.Round), lid);
+        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(color, 0.8), 1.8, lineCap: PenLineCap.Round), lid);
+        ctx.DrawEllipse(new SolidColorBrush(color, 0.4), null, new Point(Cx, MouthY), 1.6, 1.3);
     }
 
     /// <summary>The area of the botling an outfit covers: everything above the name.</summary>
@@ -481,19 +574,6 @@ public sealed class Botling : Control
             return;
         using (ctx.PushRenderOptions(Smooth))
             ctx.DrawImage(picture, OutfitCanvas);
-    }
-
-    static readonly Color ZColor = Color.Parse("#DCD8FF");
-
-    /// <summary>A bright letter with a dark outline, so it reads over any desktop.</summary>
-    static void DrawZ(DrawingContext ctx, string text, Point at, double size, double alpha)
-    {
-        var geo = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NumberFace, size, Brushes.White)
-            .BuildGeometry(at);
-        if (geo is null)
-            return;
-        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromRgb(0x14, 0x17, 0x1C), 0.85 * alpha), 3, lineJoin: PenLineJoin.Round), geo);
-        ctx.DrawGeometry(new SolidColorBrush(ZColor, alpha), null, geo);
     }
 
     void DrawNumber(DrawingContext ctx, AgentState state)
@@ -563,9 +643,6 @@ public sealed class Botling : Control
                     Arc(ctx, c, 5.5, 4, color, 1);
                     break;
 
-                case AgentState.Idle:
-                    Line(ctx, c + new Vector(0, 1.5), 4, 0, color, 0.3);
-                    break;
             }
         }
     }
@@ -772,8 +849,7 @@ public sealed class Botling : Control
         AgentState.NeedsYou => Color.Parse("#FF8A70"),
         AgentState.WaitingAgent or AgentState.WaitingPr or AgentState.WaitingTask => Color.Parse("#FFC23D"),
         AgentState.Done => Color.Parse("#4DF0A0"),
-        AgentState.Idle => Color.Parse("#7FB4D9"),
-        AgentState.Sleeping => Color.Parse("#A9A3FF"),
+        AgentState.Sleeping or AgentState.Idle => Color.Parse("#A9A3FF"),
         _ => Color.Parse("#7A828C"),
     };
 

@@ -25,8 +25,9 @@ public static class PeerInput
             return null;
 
         var now = DateTimeOffset.Now;
-        var emote = s.Emote is { } e && (BotlingsTools.Emotes.Contains(e) || e == HookMapper.Glitch) ? e : null;
-        DateTimeOffset? until = emote is null ? null : s.EmoteUntil is { } u && u < now + LongestEmote ? u : now + LongestEmote;
+        var emote = s.Emote is { } e && (BotlingsTools.Emotes.Contains(e) || e is AgentSnapshot.Glitch or AgentSnapshot.Compact) ? e : null;
+        var longest = emote == AgentSnapshot.Compact ? AgentSnapshot.LongestCompact : LongestEmote;
+        DateTimeOffset? until = emote is null ? null : s.EmoteUntil is { } u && u < now + longest ? u : now + longest;
 
         return new AgentSnapshot(
             AgentRegistry.KeyFor(host, name), name, host, s.State, Clip(s.Detail, MaxText),

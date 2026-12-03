@@ -27,12 +27,30 @@ public static class HookMapper
     /// about the session itself: a background subagent works while the session waits for the user, and a foreground one
     /// runs inside the session's own open tool call. Only its call for the user's permission is news.
     /// </param>
-    public static AgentSnapshot? Apply(AgentSnapshot current, string hookEvent, string? toolName, string? notificationType, string? message, string? agentId = null, string? reason = null)
+    /// <param name="source">What started a session: after compaction it is the same session carrying on.</param>
+    public static AgentSnapshot? Apply(
+        AgentSnapshot current, string hookEvent, string? toolName, string? notificationType, string? message, string? agentId = null, string? reason = null,
+        string? source = null)
     {
         if (agentId is not null && hookEvent != "Notification")
             return null;
+        var next = Map(current, hookEvent, toolName, notificationType, message, reason, source);
+        // Anything the session does after compacting, its restart included, says the compaction is over.
+        if (hookEvent != "PreCompact" && (next ?? current) is { Emote: AgentSnapshot.Compact } compacted)
+            next = compacted with { Emote = null, EmoteUntil = null };
+        return next;
+    }
+
+    static AgentSnapshot? Map(AgentSnapshot current, string hookEvent, string? toolName, string? notificationType, string? message, string? reason, string? source)
+    {
         switch (hookEvent)
         {
+            case "PreCompact":
+                return current with { Emote = AgentSnapshot.Compact, EmoteUntil = DateTimeOffset.Now + AgentSnapshot.LongestCompact };
+
+            case "SessionStart" when source == "compact":
+                return null;
+
             case "SessionStart":
                 return current with { State = AgentState.Idle, Detail = null, Declared = false, Asleep = false };
 
