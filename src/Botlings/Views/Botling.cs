@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Media.Imaging;
 using Botlings.Model;
 
@@ -189,10 +190,10 @@ public sealed class Botling : Control
 
         if (Bare)
             return;
-        DrawLabel(ctx, _agent.Name, 86, 12, Brushes.White);
+        DrawLabel(ctx, _agent.Name, 86);
         var detail = emote == AgentSnapshot.Compact ? "compacting" : _agent.Silent && emote is null ? "silent?" : _agent.Detail ?? Badge(state);
         if (detail is not null)
-            DrawDetail(ctx, detail, 102, new SolidColorBrush(StateColor(state)));
+            DrawDetail(ctx, detail, 102, StateColor(state));
     }
 
     /// <summary>One subagent's drone: when it left the dock, and when it set off back, if it has.</summary>
@@ -460,18 +461,23 @@ public sealed class Botling : Control
         ctx.DrawEllipse(new SolidColorBrush(Colors.Black, 0.28 - lift * 0.14), null, new Point(Cx, 80), rx, 3);
     }
 
-    static void DrawGloss(DrawingContext ctx)
+    // Shapes and text that stay the same from frame to frame are built once and kept: each one rebuilt holds native
+    // drawing memory that the finalizer then has to free, and a moving botling draws thirty frames a second.
+    static readonly Geometry Gloss = GlossShape();
+    static readonly IBrush GlossBrush = new ImmutableSolidColorBrush(Colors.White, 0.9);
+
+    static Geometry GlossShape()
     {
         var gloss = new StreamGeometry();
-        using (var g = gloss.Open())
-        {
-            g.BeginFigure(new Point(Cx - 20, 22), true);
-            g.CubicBezierTo(new Point(Cx - 16, 12), new Point(Cx - 4, 10), new Point(Cx + 4, 11));
-            g.CubicBezierTo(new Point(Cx - 6, 13), new Point(Cx - 14, 17), new Point(Cx - 20, 22));
-            g.EndFigure(true);
-        }
-        ctx.DrawGeometry(new SolidColorBrush(Colors.White, 0.9), null, gloss);
+        using var g = gloss.Open();
+        g.BeginFigure(new Point(Cx - 20, 22), true);
+        g.CubicBezierTo(new Point(Cx - 16, 12), new Point(Cx - 4, 10), new Point(Cx + 4, 11));
+        g.CubicBezierTo(new Point(Cx - 6, 13), new Point(Cx - 14, 17), new Point(Cx - 20, 22));
+        g.EndFigure(true);
+        return gloss;
     }
+
+    static void DrawGloss(DrawingContext ctx) => ctx.DrawGeometry(GlossBrush, null, Gloss);
 
     /// <summary>A small light on the side of the shell in the agent's own colour, so botlings tell apart at a glance.</summary>
     /// <remarks>The lights flare as the botling notices the pointer.</remarks>
@@ -576,30 +582,43 @@ public sealed class Botling : Control
             ctx.DrawImage(picture, OutfitCanvas);
     }
 
+    (int Number, Geometry? Glyphs)? _numberGlyphs;
+
     void DrawNumber(DrawingContext ctx, AgentState state)
     {
         if (_agent.Number is not { } number)
             return;
-        var ink = state == AgentState.Offline ? Color.Parse("#6E747B") : _numberInk;
-        var glyphs = new FormattedText(number.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, NumberFace, 15, Brushes.White).BuildGeometry(default);
-        if (glyphs is null)
+        if (_numberGlyphs?.Number != number)
+        {
+            var built = new FormattedText(number.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, NumberFace, 15, Brushes.White).BuildGeometry(default);
+            // Centred on its ink rather than its line box, in the middle of the forehead above the visor.
+            if (built is not null)
+                built.Transform = new TranslateTransform(Cx - built.Bounds.Center.X, 21 - built.Bounds.Center.Y);
+            _numberGlyphs = (number, built);
+        }
+        if (_numberGlyphs?.Glyphs is not { } glyphs)
             return;
-        // Centred on its ink rather than its line box, in the middle of the forehead above the visor.
-        var bounds = glyphs.Bounds;
-        glyphs.Transform = new TranslateTransform(Cx - bounds.Center.X, 21 - bounds.Center.Y);
+        var ink = state == AgentState.Offline ? Color.Parse("#6E747B") : _numberInk;
         ctx.DrawGeometry(new SolidColorBrush(ink), null, glyphs);
+    }
+
+    static readonly Geometry Sheen = SheenShape();
+    static readonly IPen SheenPen = new ImmutablePen(new ImmutableSolidColorBrush(Colors.White, 0.18), 2, lineCap: PenLineCap.Round);
+
+    static Geometry SheenShape()
+    {
+        var sheen = new StreamGeometry();
+        using var g = sheen.Open();
+        g.BeginFigure(new Point(Cx - 17, VisorY - 9), false);
+        g.QuadraticBezierTo(new Point(Cx - 6, VisorY - 15), new Point(Cx + 8, VisorY - 14));
+        g.EndFigure(false);
+        return sheen;
     }
 
     static void DrawVisorSheen(DrawingContext ctx)
     {
-        var sheen = new StreamGeometry();
-        using (var g = sheen.Open())
-        {
-            g.BeginFigure(new Point(Cx - 17, VisorY - 9), false);
-            g.QuadraticBezierTo(new Point(Cx - 6, VisorY - 15), new Point(Cx + 8, VisorY - 14));
-        }
-        ctx.DrawGeometry(null, new Pen(new SolidColorBrush(Colors.White, 0.18), 2, lineCap: PenLineCap.Round), sheen);
+        ctx.DrawGeometry(null, SheenPen, Sheen);
     }
 
     static void DrawEyes(DrawingContext ctx, AgentState state, double t)
@@ -802,11 +821,17 @@ public sealed class Botling : Control
         },
     };
 
-    static void DrawLabel(DrawingContext ctx, string text, double y, double size, IBrush brush)
+    (string Text, FormattedText Laid)? _label;
+    (string Text, Color Color, FormattedText Laid)? _detail;
+
+    void DrawLabel(DrawingContext ctx, string text, double y)
     {
-        if (text.Length > 14)
-            text = text[..13] + "…";
-        var ft = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, size, brush);
+        if (_label?.Text != text)
+        {
+            var shown = text.Length > 14 ? text[..13] + "…" : text;
+            _label = (text, new FormattedText(shown, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, 12, Brushes.White));
+        }
+        var ft = _label.Value.Laid;
         var w = Math.Min(ft.Width + 10, W);
         ctx.DrawRectangle(Pill, null, new Rect(Cx - w / 2, y, w, ft.Height + 2), 7, 7);
         ctx.DrawText(ft, new Point(Cx - ft.Width / 2, y + 1));
@@ -816,15 +841,19 @@ public sealed class Botling : Control
     /// The state's detail, wrapped to at most three lines so an agent's sentence stays readable. The botling's height
     /// always leaves room for all three, so a longer detail never moves the strip.
     /// </summary>
-    static void DrawDetail(DrawingContext ctx, string text, double y, IBrush brush)
+    void DrawDetail(DrawingContext ctx, string text, double y, Color color)
     {
-        var ft = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, 10, brush)
+        if (_detail is not { } kept || kept.Text != text || kept.Color != color)
         {
-            MaxTextWidth = W - 10,
-            MaxLineCount = 3,
-            Trimming = TextTrimming.CharacterEllipsis,
-            TextAlignment = TextAlignment.Center,
-        };
+            _detail = (text, color, new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, 10, new ImmutableSolidColorBrush(color))
+            {
+                MaxTextWidth = W - 10,
+                MaxLineCount = 3,
+                Trimming = TextTrimming.CharacterEllipsis,
+                TextAlignment = TextAlignment.Center,
+            });
+        }
+        var ft = _detail.Value.Laid;
         var w = Math.Min(ft.WidthIncludingTrailingWhitespace + 10, W);
         ctx.DrawRectangle(Pill, null, new Rect(Cx - w / 2, y, w, ft.Height + 2), 7, 7);
         ctx.DrawText(ft, new Point(Cx - (W - 10) / 2, y + 1));
