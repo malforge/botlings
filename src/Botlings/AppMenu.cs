@@ -10,6 +10,7 @@ static class AppMenu
     public const string Outfit = "Outfit";
     public const string NoOutfit = "No outfit";
     public const string OpenOutfits = "Open outfits folder";
+    public const string ActiveOnly = "Only active botlings";
     public const string Forget = "Forget offline botlings";
     public const string Settings = "Settings…";
     public const string NewInstance = "New instance…";

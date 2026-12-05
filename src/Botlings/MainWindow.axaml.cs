@@ -30,6 +30,8 @@ public partial class MainWindow : Window
     /// <summary>Sets the frame loop going again once something moves; the loop stops itself when nothing does.</summary>
     readonly DispatcherTimer _wake;
     readonly DispatcherTimer _savePosition;
+    /// <summary>Hides botlings that have gone quiet: no hook or event marks the end of an active window, so it runs on a cadence.</summary>
+    readonly DispatcherTimer _quietCheck;
     Point? _pressedAt;
     PointerPressedEventArgs? _press;
     int _pressClicks;
@@ -64,10 +66,11 @@ public partial class MainWindow : Window
         _animation = new FrameLoop(this, MaxFps, Animate);
         _wake = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) =>
         {
-            if (_botlings.Values.Any(h => h.Animated && !h.Dozing))
+            if (_botlings.Values.Any(h => h.IsVisible && h.Animated && !h.Dozing))
                 _animation.Start();
         });
         _wake.Start();
+        _quietCheck = new DispatcherTimer(TimeSpan.FromSeconds(30), DispatcherPriority.Background, (_, _) => RevealAll()) { IsEnabled = config.ActiveOnly };
         Opened += (_, _) => _animation.Start();
 
         Opened += (_, _) => MacWindow.FloatOverAllSpaces(this);
@@ -179,14 +182,55 @@ public partial class MainWindow : Window
             botling = new Botling(agent) { Outfit = _outfit };
             _botlings[agent.Key] = botling;
             Place(botling);
+            Reveal(botling);
             FitAroundCentre();
             return;
         }
         botling.Agent = agent;
         Place(botling);
+        if (Reveal(botling))
+            FitAroundCentre();
         // A change can set a botling moving; start at once rather than at the next wake-up.
-        if (botling.Animated)
+        if (botling.IsVisible && botling.Animated)
             _animation?.Start();
+    }
+
+    /// <summary>Shows or hides the botling by the active-only filter; true if that changed whether it shows.</summary>
+    bool Reveal(Botling botling)
+    {
+        var show = !_config.ActiveOnly || AgentActivity.IsActive(botling.Agent, DateTimeOffset.Now, _config.ActiveWindow);
+        if (botling.IsVisible == show)
+            return false;
+        botling.IsVisible = show;
+        return true;
+    }
+
+    /// <summary>Applies the active-only filter to every botling, resizing the strip if any changed.</summary>
+    void RevealAll()
+    {
+        var changed = false;
+        foreach (var botling in _botlings.Values)
+            changed |= Reveal(botling);
+        if (changed)
+            FitAroundCentre();
+    }
+
+    /// <summary>Raised when the active-only filter is switched, so the tray menu can move its check mark.</summary>
+    public event Action? ActiveOnlyChanged;
+
+    /// <summary>Whether the strip shows only active botlings.</summary>
+    public bool ActiveOnly => _config.ActiveOnly;
+
+    /// <summary>Shows only active botlings, or every botling.</summary>
+    public void SetActiveOnly(bool activeOnly)
+    {
+        if (activeOnly == _config.ActiveOnly)
+            return;
+        _config.ActiveOnly = activeOnly;
+        _config.Save();
+        _quietCheck.IsEnabled = activeOnly;
+        RevealAll();
+        ActiveOnlyChanged?.Invoke();
     }
 
     void ApplyScale(double scale)
@@ -371,9 +415,11 @@ public partial class MainWindow : Window
     {
         var t = _clock.Elapsed.TotalSeconds;
         // Sleeping botlings ride along on frames drawn for others; alone, they cost nothing.
-        var othersMoving = _botlings.Values.Any(h => h.Animated && !h.Dozing);
+        var othersMoving = _botlings.Values.Any(h => h.IsVisible && h.Animated && !h.Dozing);
         foreach (var botling in _botlings.Values)
         {
+            if (!botling.IsVisible)
+                continue;
             if (botling.Dozing && botling.LowPower != !othersMoving)
             {
                 botling.LowPower = !othersMoving;
@@ -485,6 +531,9 @@ public partial class MainWindow : Window
         layout.Click += (_, _) => ToggleLayout();
         LayoutChanged += () => layout.Header = AppMenu.SwitchTo(_config.Layout);
         var outfit = new MenuItem { Header = AppMenu.Outfit, ItemsSource = OutfitItems() };
+        var activeOnly = new MenuItem { Header = AppMenu.ActiveOnly, ToggleType = MenuItemToggleType.CheckBox, IsChecked = _config.ActiveOnly };
+        activeOnly.Click += (_, _) => SetActiveOnly(!_config.ActiveOnly);
+        ActiveOnlyChanged += () => activeOnly.IsChecked = _config.ActiveOnly;
         var forget = new MenuItem { Header = AppMenu.Forget };
         forget.Click += (_, _) => ForgetOffline();
         var settings = new MenuItem { Header = AppMenu.Settings };
@@ -495,7 +544,7 @@ public partial class MainWindow : Window
         config.Click += (_, _) => OpenConfig();
         var quit = new MenuItem { Header = AppMenu.Quit };
         quit.Click += (_, _) => App.Quit();
-        var menu = new ContextMenu { ItemsSource = new Control[] { hide, layout, outfit, forget, new Separator(), settings, instance, config, new Separator(), quit } };
+        var menu = new ContextMenu { ItemsSource = new Control[] { hide, layout, outfit, activeOnly, forget, new Separator(), settings, instance, config, new Separator(), quit } };
         menu.Opening += (_, _) => outfit.ItemsSource = OutfitItems();
         return menu;
     }

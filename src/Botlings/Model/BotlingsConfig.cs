@@ -45,6 +45,21 @@ public sealed class BotlingsConfig
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<BotlingLayout>))]
     public BotlingLayout Layout { get; set; }
 
+    /// <summary>Whether the strip shows only active botlings, as <see cref="AgentActivity.IsActive"/> decides.</summary>
+    public bool ActiveOnly { get; set; }
+
+    /// <summary>Minutes a botling stays active after its session was last heard from, or null for <see cref="AgentActivity.DefaultWindow"/>.</summary>
+    public double? ActiveMinutes { get; set; }
+
+    /// <summary>How long a botling stays active after its session was last heard from.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TimeSpan ActiveWindow => ActiveMinutes is { } minutes && minutes > 0
+        ? TimeSpan.FromMinutes(Math.Min(minutes, LongestActiveWindow.TotalMinutes))
+        : AgentActivity.DefaultWindow;
+
+    /// <summary>The longest <see cref="ActiveWindow"/> a config can ask for.</summary>
+    public static readonly TimeSpan LongestActiveWindow = TimeSpan.FromDays(30);
+
     /// <summary>The folder name of the outfit this machine dresses every botling in, or null for none.</summary>
     public string? Outfit { get; set; }
 

@@ -76,6 +76,9 @@ public partial class App : Application
             outfits.Opening += (_, _) => FillOutfits();
             window.OutfitChanged += FillOutfits;
             var outfit = new NativeMenuItem(AppMenu.Outfit) { Menu = outfits };
+            var activeOnly = new NativeMenuItem(AppMenu.ActiveOnly) { ToggleType = MenuItemToggleType.CheckBox, IsChecked = window.ActiveOnly };
+            activeOnly.Click += (_, _) => window.SetActiveOnly(!window.ActiveOnly);
+            window.ActiveOnlyChanged += () => activeOnly.IsChecked = window.ActiveOnly;
             var forget = new NativeMenuItem(AppMenu.Forget);
             forget.Click += (_, _) => window.ForgetOffline();
             var settings = new NativeMenuItem(AppMenu.Settings);
@@ -91,7 +94,7 @@ public partial class App : Application
             {
                 Icon = TrayIconImage.Create(),
                 ToolTipText = BotlingsConfig.Profile is { } profile ? $"Botlings ({profile})" : "Botlings",
-                Menu = new NativeMenu { Items = { toggle, layout, outfit, forget, new NativeMenuItemSeparator(), settings, instance, config, new NativeMenuItemSeparator(), quit } },
+                Menu = new NativeMenu { Items = { toggle, layout, outfit, activeOnly, forget, new NativeMenuItemSeparator(), settings, instance, config, new NativeMenuItemSeparator(), quit } },
             };
             tray.Clicked += (_, _) => { window.SetHidden(window.IsVisible); Sync(); };
             window.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) Sync(); };
