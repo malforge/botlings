@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Botlings.Platform;
 
 namespace Botlings.Model;
 
@@ -31,14 +32,19 @@ public sealed class AgentRegistry
     public static string DefaultStatePath => Path.Combine(BotlingsConfig.Folder, "state.json");
 
     readonly string? _statePath;
+    readonly DateTimeOffset? _sessionStarted;
 
     public IReadOnlyList<string> DesktopRoots { get; init; } = DesktopSessions.DefaultRoots();
 
     /// <param name="statePath">Where this machine's agents persist across restarts; null keeps state in memory only.</param>
-    public AgentRegistry(BotlingsConfig config, string? statePath = null)
+    /// <param name="sessionStarted">
+    /// When the user's login session began; no session of Claude Code outlives it. Null reads it from the system.
+    /// </param>
+    public AgentRegistry(BotlingsConfig config, string? statePath = null, DateTimeOffset? sessionStarted = null)
     {
         _config = config;
         _statePath = statePath;
+        _sessionStarted = sessionStarted ?? (statePath is null ? null : LoginSession.Started());
         foreach (var mapping in config.Mappings)
         {
             var key = KeyFor(Host, mapping.Name);
@@ -85,12 +91,20 @@ public sealed class AgentRegistry
                 if (saved.Remote)
                     continue;
                 var mapping = _config.Mappings.FirstOrDefault(m => m.Name == saved.Name);
-                _agents[saved.Key] = saved with
+                var restored = saved with
                 {
                     Hue = mapping?.Hue ?? saved.Hue ?? FreeHue(),
                     Number = mapping?.Number ?? saved.Number,
                     White = mapping?.White ?? saved.White,
                 };
+                // A session last heard from before this login has ended with it, sending nothing on its way out.
+                if (restored.State != AgentState.Offline && (restored.LastHook ?? restored.Since) < _sessionStarted)
+                    restored = restored.WithSubagents(new Dictionary<string, DateTimeOffset>()) with
+                    {
+                        State = AgentState.Offline, Detail = null, Declared = false, Asleep = false, Silent = false,
+                        SessionUrl = null, DesktopSession = null, Emote = null, EmoteUntil = null,
+                    };
+                _agents[saved.Key] = restored;
             }
         }
         catch (Exception e) when (e is IOException or JsonException)
