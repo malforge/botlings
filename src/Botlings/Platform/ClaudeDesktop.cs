@@ -9,24 +9,52 @@ static partial class ClaudeDesktop
 {
     public static void Open(string? sessionUrl, string? desktopSession = null)
     {
-        if (desktopSession is not null)
+        // Launching can wait on the system for a moment, which the window that was clicked should not.
+        Task.Run(() =>
         {
-            Process.Start(new ProcessStartInfo(DesktopSessions.Link(desktopSession)) { UseShellExecute = true });
-            return;
-        }
+            if (desktopSession is not null && Launch(DesktopSessions.Link(desktopSession)))
+                return;
 
-        if (SessionUrl.IsValid(sessionUrl))
-        {
-            // claude://claude.ai/<path> opens a claude.ai route inside the desktop app instead of the browser.
-            var inDesktop = "claude://" + sessionUrl!["https://".Length..];
-            Process.Start(new ProcessStartInfo(inDesktop) { UseShellExecute = true });
-            return;
-        }
+            if (SessionUrl.IsValid(sessionUrl))
+            {
+                // claude://claude.ai/<path> opens a claude.ai route inside the desktop app instead of the browser. Without the
+                // desktop app nothing handles claude://, and the browser takes the same link.
+                if (Launch("claude://" + sessionUrl!["https://".Length..]) || Launch(sessionUrl))
+                    return;
+            }
 
+            if (OperatingSystem.IsMacOS())
+                Launch("Claude", application: true);
+            else if (OperatingSystem.IsWindows())
+                RaiseOnWindows();
+        });
+    }
+
+    /// <summary>Opens a link, or an application by name on macOS; false when nothing on the system can.</summary>
+    static bool Launch(string target, bool application = false)
+    {
         if (OperatingSystem.IsMacOS())
-            Process.Start("open", ["-a", "Claude"]);
-        else if (OperatingSystem.IsWindows())
-            RaiseOnWindows();
+        {
+            // open reports a scheme with no handler only through its exit code.
+            using var open = Process.Start("open", application ? ["-a", target] : [target]);
+            return open.WaitForExit(10_000) && open.ExitCode == 0;
+        }
+        // Windows asks the user to pick an app for a scheme nobody handles, so look for a handler first.
+        if (OperatingSystem.IsWindows() && Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is not ("http" or "https"))
+        {
+            using var handler = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(uri.Scheme);
+            if (handler?.GetValue("URL Protocol") is null)
+                return false;
+        }
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 
     static void RaiseOnWindows()
