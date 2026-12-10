@@ -23,6 +23,24 @@ public static class ServerHost
     /// </summary>
     public static void Stop(WebApplication app) => Task.Run(() => app.StopAsync()).GetAwaiter().GetResult();
 
+    /// <summary>How to use the tools, sent to every session that connects.</summary>
+    const string Instructions = """
+        Botlings shows each Claude Code session as a botling in a strip on the user's screen, so the user can see where
+        every agent stands without reading its transcript. Hooks set thinking, needs_you (a question prompt is open) and
+        done (the turn ended) by themselves. Keep the botling truthful for what hooks cannot see:
+
+        - When a turn ends waiting, call set_state with waiting_agent, waiting_pr or waiting_task and a short detail,
+          such as the other agent's name or "PR 1234". Otherwise the botling shows done and the user assumes you are.
+        - When blocked on the user without a question prompt open, such as a sign-in only they can do, set needs_you.
+        - When told to go to sleep, set sleeping. On waking for work, set the state that fits, usually done.
+        - Use emote for moments worth a reaction: happy on a merged PR or green build, sad on a red one, love on a
+          thank-you, confused on a puzzling bug. Sparingly, at most once a turn.
+
+        Pass the session's own working directory as workingDirectory. The session's link is found automatically.
+        Botlings restarts now and then; a call that fails because it cannot be reached is worth retrying on a later
+        turn rather than abandoning for the rest of the session.
+        """;
+
     public static async Task<WebApplication> StartAsync(BotlingsConfig config, AgentRegistry registry)
     {
         // Only local network sync listens beyond this machine; the relay connects outward, and hooks and MCP stay local.
@@ -33,7 +51,11 @@ public static class ServerHost
         builder.WebHost.ConfigureKestrel(k => k.Listen(peering ? IPAddress.Any : IPAddress.Loopback, config.Port));
         builder.Services.AddSingleton(registry);
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
-        builder.Services.AddMcpServer(o => o.ServerInfo = new() { Name = "botlings", Version = "0.1.0" })
+        builder.Services.AddMcpServer(o =>
+            {
+                o.ServerInfo = new() { Name = "botlings", Version = "0.1.0" };
+                o.ServerInstructions = Instructions;
+            })
             .WithHttpTransport(o => o.Stateless = true)
             .WithTools<BotlingsTools>();
 

@@ -95,6 +95,34 @@ public class ServerHostTests
     }
 
     [Fact]
+    public async Task A_connecting_session_is_told_how_to_keep_its_botling_truthful()
+    {
+        var config = new BotlingsConfig { Port = FreePort() };
+        var app = await ServerHost.StartAsync(config, new AgentRegistry(config));
+        try
+        {
+            using var http = new HttpClient();
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{config.Port}/mcp")
+            {
+                Content = new StringContent(
+                    """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""",
+                    Encoding.UTF8, "application/json"),
+            };
+            request.Headers.Add("Accept", "application/json, text/event-stream");
+
+            var response = await http.SendAsync(request, TestContext.Current.CancellationToken);
+            var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+            Assert.Contains("\"instructions\"", body);
+            Assert.Contains("waiting_agent", body);
+        }
+        finally
+        {
+            await app.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task A_subagents_tool_call_leaves_its_finished_session_free_but_alive()
     {
         var config = new BotlingsConfig { Port = FreePort() };
