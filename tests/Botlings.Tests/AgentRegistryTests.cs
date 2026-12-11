@@ -30,14 +30,14 @@ public class AgentRegistryTests
         var raised = new List<AgentSnapshot>();
         registry.Changed += raised.Add;
         // A host that cannot be the machine running the test, whose own botlings peers never overwrite.
-        var peer = new AgentSnapshot("Not-This-Machine/Hazel", "Hazel", "Not-This-Machine", AgentState.Thinking, null, DateTimeOffset.Now, false, true);
+        var peer = new AgentSnapshot("Not this machine/Hazel", "Hazel", "Not this machine", AgentState.Thinking, null, DateTimeOffset.Now, false, true);
 
         registry.ApplyRemote(peer);
         registry.ApplyRemote(peer with { State = AgentState.Done });
 
         Assert.Equal(AgentState.Thinking, raised[0].State);
         Assert.Equal(AgentState.Done, registry.Find(raised[0].Key)!.State);
-        Assert.Null(registry.Find("Not-This-Machine/Nobody"));
+        Assert.Null(registry.Find("Not this machine/Nobody"));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ ew.jsonl", a => a with { State = AgentState.Thinking });
     public void Remote_agents_are_stored_as_remote()
     {
         var registry = Registry();
-        registry.ApplyRemote(new AgentSnapshot("MAC/Hazel", "Hazel", "MAC", AgentState.Thinking, null, DateTimeOffset.Now, false, false));
+        registry.ApplyRemote(new AgentSnapshot("Other Mac/Hazel", "Hazel", "Other Mac", AgentState.Thinking, null, DateTimeOffset.Now, false, false));
 
         Assert.True(registry.All().Single(a => a.Name == "Hazel").Remote);
     }
@@ -99,7 +99,7 @@ ew.jsonl", a => a with { State = AgentState.Thinking });
     public void Unconfigured_agents_get_a_hue_clear_of_every_known_agent()
     {
         var registry = Registry();
-        registry.ApplyRemote(new AgentSnapshot("MAC/Hazel", "Hazel", "MAC", AgentState.Done, null, DateTimeOffset.Now, false, true, 185));
+        registry.ApplyRemote(new AgentSnapshot("Other Mac/Hazel", "Hazel", "Other Mac", AgentState.Done, null, DateTimeOffset.Now, false, true, 185));
         var other = registry.Update(@"C:\Code\Side\Botlings", a => a with { State = AgentState.Thinking });
 
         int Distance(int a, int b) => Math.Min(Math.Abs(a - b), 360 - Math.Abs(a - b));

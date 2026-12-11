@@ -33,12 +33,12 @@ public class PeerSyncTests
         using var _ = sync;
         var removed = new List<string>();
         registry.Removed += removed.Add;
-        sync.Receive([Named("Mac", "Hazel"), Named("Mac", "Delia"), Named("Mac", "Delia 2"), Named("Pi", "Rita")]);
+        sync.Receive([Named("Other Mac", "Hazel"), Named("Other Mac", "Delia"), Named("Other Mac", "Delia 2"), Named("Other Pi", "Rita")]);
 
-        sync.Receive([Named("Mac", "Hazel"), Named("Mac", "Delia")], completeFrom: "Mac");
+        sync.Receive([Named("Other Mac", "Hazel"), Named("Other Mac", "Delia")], completeFrom: "Other Mac");
 
-        Assert.Equal(["Mac/Delia", "Mac/Hazel", "Pi/Rita"], registry.All().Select(a => a.Key).Order());
-        Assert.Equal(["Mac/Delia 2"], removed);
+        Assert.Equal(["Other Mac/Delia", "Other Mac/Hazel", "Other Pi/Rita"], registry.All().Select(a => a.Key).Order());
+        Assert.Equal(["Other Mac/Delia 2"], removed);
     }
 
     [Fact]
@@ -46,9 +46,9 @@ public class PeerSyncTests
     {
         var (sync, registry) = CreateWithRegistry();
         using var _ = sync;
-        sync.Receive([Named("Mac", "Hazel"), Named("Mac", "Delia")]);
+        sync.Receive([Named("Other Mac", "Hazel"), Named("Other Mac", "Delia")]);
 
-        sync.Receive([Named("Mac", "Hazel")]);
+        sync.Receive([Named("Other Mac", "Hazel")]);
 
         Assert.Equal(2, registry.All().Count);
     }
@@ -58,9 +58,9 @@ public class PeerSyncTests
     {
         var (sync, registry) = CreateWithRegistry();
         using var _ = sync;
-        sync.Receive([Named("Mac", "Hazel")]);
+        sync.Receive([Named("Other Mac", "Hazel")]);
 
-        sync.Receive([], completeFrom: "Mac");
+        sync.Receive([], completeFrom: "Other Mac");
 
         Assert.Empty(registry.All());
     }
@@ -82,7 +82,7 @@ public class PeerSyncTests
     {
         using var sync = Create();
 
-        sync.Receive([Agent("Mac")], IPAddress.Parse("192.0.2.65"), 7777);
+        sync.Receive([Agent("Other Mac")], IPAddress.Parse("192.0.2.65"), 7777);
 
         Assert.Equal(["http://192.0.2.65:7777"], sync.Targets);
     }
@@ -91,9 +91,9 @@ public class PeerSyncTests
     public void A_peer_that_moves_is_followed_to_its_new_address()
     {
         using var sync = Create();
-        sync.Receive([Agent("Mac")], IPAddress.Parse("192.0.2.65"), 7777);
+        sync.Receive([Agent("Other Mac")], IPAddress.Parse("192.0.2.65"), 7777);
 
-        sync.Receive([Agent("Mac")], IPAddress.Parse("192.0.2.80"), 7777);
+        sync.Receive([Agent("Other Mac")], IPAddress.Parse("192.0.2.80"), 7777);
 
         Assert.Equal(["http://192.0.2.80:7777"], sync.Targets);
     }

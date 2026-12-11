@@ -9,7 +9,7 @@ public class PeerInputTests
 {
     const string Session = "https://claude.ai/code/session_01HQvUiLYErXyadazXGDmUFa";
 
-    static AgentSnapshot Remote(string host = "Mac", string name = "Hazel") =>
+    static AgentSnapshot Remote(string host = "Other Mac", string name = "Hazel") =>
         new($"{host}/{name}", name, host, AgentState.Done, null, DateTimeOffset.Now, false, true);
 
     [Theory]
@@ -77,7 +77,7 @@ public class PeerInputTests
 
     [Theory]
     [InlineData("", "Hazel")]
-    [InlineData("Mac", "")]
+    [InlineData("Other Mac", "")]
     public void A_snapshot_without_host_or_name_is_rejected(string host, string name)
     {
         Assert.Null(PeerInput.Accept(Remote(host, name)));

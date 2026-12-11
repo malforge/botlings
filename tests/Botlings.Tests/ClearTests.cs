@@ -85,7 +85,7 @@ public class ClearTests
         var cleared = HookMapper.Apply(Agent(AgentState.Done), "SessionEnd", null, null, null, reason: "clear")!;
 
         var sent = PeerInput.Outgoing(cleared);
-        var received = PeerInput.Accept(sent with { Host = "Laptop" });
+        var received = PeerInput.Accept(sent with { Host = "Other Laptop" });
 
         Assert.Null(sent.ClearedAt);
         Assert.Equal(HookMapper.Glitch, received!.Emote);

@@ -10,7 +10,7 @@ public class RememberTests : IDisposable
     static BotlingsConfig Config() => new() { Agents = [new("Webshop", "Ida")] };
 
     static AgentSnapshot Hazel(AgentState state = AgentState.Thinking, string? url = null) =>
-        new("Mac/Hazel", "Hazel", "Mac", state, "busy", DateTimeOffset.Now, true, true, Hue: 185, Number: 4, SessionUrl: url);
+        new("Other Mac/Hazel", "Hazel", "Other Mac", state, "busy", DateTimeOffset.Now, true, true, Hue: 185, Number: 4, SessionUrl: url);
 
     public void Dispose() => File.Delete(_state);
 
@@ -44,7 +44,7 @@ public class RememberTests : IDisposable
     {
         var registry = new AgentRegistry(Config());
         registry.ApplyRemote(Hazel(AgentState.Offline));
-        registry.ApplyRemote(Hazel() with { Key = "Mac/Delia", Name = "Delia" });
+        registry.ApplyRemote(Hazel() with { Key = "Other Mac/Delia", Name = "Delia" });
         var removed = new List<string>();
         registry.Removed += removed.Add;
 

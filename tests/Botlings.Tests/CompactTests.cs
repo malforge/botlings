@@ -64,7 +64,7 @@ public class CompactTests
     {
         var compacting = Apply(Agent(AgentState.Thinking), "PreCompact")!;
 
-        var received = PeerInput.Accept(PeerInput.Outgoing(compacting) with { Host = "Not-This-Machine" })!;
+        var received = PeerInput.Accept(PeerInput.Outgoing(compacting) with { Host = "Not this machine" })!;
 
         Assert.Equal(AgentSnapshot.Compact, received.Emote);
         Assert.True(received.EmoteUntil > DateTimeOffset.Now.AddMinutes(4));

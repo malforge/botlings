@@ -85,7 +85,7 @@ public class ColorTests
     [Fact]
     public void A_peers_white_botling_stays_white()
     {
-        var snapshot = new AgentSnapshot("MAC/Delia", "Delia", "MAC", AgentState.Done, null, DateTimeOffset.Now, false, false, 48, 5, White: true);
+        var snapshot = new AgentSnapshot("Other Mac/Delia", "Delia", "Other Mac", AgentState.Done, null, DateTimeOffset.Now, false, false, 48, 5, White: true);
 
         Assert.True(PeerInput.Accept(snapshot)!.White);
     }
